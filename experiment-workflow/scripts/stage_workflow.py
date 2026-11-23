@@ -94,7 +94,63 @@ def _sample_ids(draft, state):
     return sorted(result)
 
 
-def _advance(p, draft, state, template, sample_data):
+def _record_operation(draft, state, changes, operation, text, *, attempt=1, adopt=None):
+    identity = {field: C.safe_id(operation.get(field, '')) for field in ('sample', 'stage', 'step')}
+    identity['attempt'] = attempt
+    key = C.safe_id(operation.get('operation_id') or 'op-' + digest(identity))
+    operations = state.setdefault('record_operations', {})
+    previous = operations.get(key, {})
+    if previous and any(previous.get(field) != value for field, value in identity.items()):
+        raise C.SkillError('操作标识已用于另一项操作')
+    correcting = draft['action'] == 'correct'
+    if 'text' in operation and previous.get('text', text) != text and not correcting:
+        raise C.SkillError('已记录的实际操作变化须明确更正')
+    actual_date = R.operation_date(operation.get('actual_date', previous.get('date') or draft.get('actual_date')))
+    if actual_date is None:
+        actual_date = previous.get('date')
+    if previous.get('date') and previous['date'] != actual_date and not correcting:
+        raise C.SkillError('同一操作的日期变更需明确更正，多次操作须使用各自标识或尝试')
+    if not previous or not previous.get('executed') or previous['date'] != actual_date or correcting:
+        operations[key] = dict(identity, date=actual_date, executed=True, text=text)
+        changes[key] = {'text': text, 'date': actual_date,
+                        'move': bool(previous and previous['date'] != actual_date),
+                        'previous_date': previous.get('date'), 'same_text': previous.get('text') == text,
+                        'correction': correcting, 'adopt': adopt}
+    return key
+
+
+def _linked_calculations(draft, state):
+    operations = state.get('record_operations', {})
+    calculations = state['calculations']
+    links = state.setdefault('calculation_operations', {})
+    explicit = draft.get('calculation_links', {})
+    if not isinstance(explicit, dict) or any(key not in calculations for key in explicit):
+        raise C.SkillError('计算归属须引用已有计算标识')
+    by_operation = {}
+    for key, item in calculations.items():
+        identity = (item['sample'], item['stage'], item['step'])
+        selected = explicit.get(key, links.get(key, item.get('operation_id')))
+        if selected is not None:
+            selected = C.safe_id(selected)
+            target = operations.get(selected)
+            if key in explicit and target is None:
+                raise C.SkillError('计算归属须引用实际操作标识')
+            if target and (*identity, item['attempt']) != (target['sample'], target['stage'], target['step'], target['attempt']):
+                raise C.SkillError('计算与对应操作的样品、阶段、步骤或尝试不一致')
+            if key in explicit:
+                links[key] = selected
+        else:
+            matches = [op_id for op_id, op in operations.items() if op['executed'] and
+                       (op['sample'], op['stage'], op['step'], op['attempt']) == (*identity, item['attempt'])]
+            selected = matches[0] if len(matches) == 1 else None
+            target = operations.get(selected)
+        if target and target['executed'] and target['date']:
+            links[key] = selected
+            by_operation[selected] = by_operation.get(selected, '') + E.render_inline(key, item)
+    return by_operation
+
+
+def _advance(p, draft, state, template, sample_data, operation_changes):
     stages = _stages(template)
     lines, conditions = [], []
     branches = state.setdefault('branches', {})
@@ -160,14 +216,24 @@ def _advance(p, draft, state, template, sample_data):
                                          'before': old, 'after': info, 'reason': draft['reason'], 'source': draft['action_id']})
             state['review_links'].append({'samples': [sample], 'stage': stage_id, 'reason': draft['reason']})
         current['steps'][step_id] = info
-        if op['executed'] and (not old or old.get('values') != values or not old.get('executed') or draft.get('retry')):
+        explicit_operation = 'operation_id' in op or 'actual_date' in op
+        if op['executed'] and (not old or old.get('values') != values or not old.get('executed') or
+                               draft.get('retry') or old.get('operation_id') or explicit_operation):
             rendered = []
             for key, value in values.items():
                 label = next(f['label'] for f in step['fields'] if f['id'] == key)
                 actual = {'unmeasured': '未测定', 'not_applicable': '不适用'}.get(value.get('status')) or str(value['value']) + (' ' + str(value['unit']) if value.get('unit') else '')
                 rendered.append(f'{label}｜{actual}')
-            prefix = '更正记载：' if draft['action'] == 'correct' else ''
-            lines.append(f'- {prefix}{definition["title"]} / {step["title"]}；样品 [[{sample}]]；' + '；'.join(rendered))
+            line = f'- {definition["title"]} / {step["title"]}；样品 [[{sample}]]；' + '；'.join(rendered)
+            operation = dict(op)
+            if old and old.get('operation_id'):
+                operation.setdefault('operation_id', old['operation_id'])
+            info['operation_id'] = _record_operation(
+                draft, state, operation_changes, operation, line,
+                attempt=current['attempt'], adopt=line if old and old.get('executed') and not old.get('operation_id') else None)
+        elif not op['executed'] and old and old.get('operation_id'):
+            info['operation_id'] = old['operation_id']
+            state['record_operations'][old['operation_id']]['executed'] = False
     for review in draft.get('resolve_reviews', []):
         if review.get('confirmed') is not True or not review.get('reason'): raise C.SkillError('复核完成须明确确认及依据')
         progress = state['stage_progress'].get(review['sample'], {}).get(review['stage'])
@@ -396,6 +462,7 @@ def preview(p, draft):
     is_new = not old_record.is_file()
     text = old_record.read_text(encoding='utf-8') if not is_new else R.render(
         eid, actual_date=actual_date, project=p.root.name, purpose=draft.get('purpose'), template=template)
+    old_layout = not is_new and R.has_standalone_calculations(text)
     if template and not state_before.get('template_snapshot') and not is_new:
         text = _insert(text, '## 实验方案', f'参考模板：{template["name"]}；版本：{template["version"]}；来源：{template["source"]}')
     if draft.get('actual_date') and state_before.get('actual_date') != actual_date:
@@ -419,7 +486,7 @@ def preview(p, draft):
             stages = draft['mapping'].get('stages', {})
             steps = draft['mapping'].get('steps', {})
             mapped = T.upgrade_preview(state, template, target, stages, steps)['mapped']
-            for item in state['calculations'].values():
+            for item in list(state['calculations'].values()) + list(state['record_operations'].values()):
                 old_stage = item['stage']
                 item['stage'] = stages.get(old_stage, old_stage)
                 item['step'] = steps.get(f'{old_stage}/{item["step"]}', item['step'])
@@ -427,25 +494,33 @@ def preview(p, draft):
         state.setdefault('template_history', []).append({'snapshot': state.get('template_snapshot'), 'progress': copy.deepcopy(state['stage_progress'])})
         state['stage_progress'] = mapped; template = target
         state['template_snapshot'] = None
-    method_lines, conditions = _advance(p, draft, state, template, sample_data) if template and template['format'] == 'staged' else ([], [])
+    operation_changes = {}
+    method_lines, conditions = (_advance(p, draft, state, template, sample_data, operation_changes)
+                                if template and template['format'] == 'staged' else ([], []))
     if draft.get('operations') and (not template or template['format'] != 'staged'):
         raise C.SkillError('阶段操作需要显式选择阶段模板；普通记录可提供 method_text')
     value_lines, pending_times = actual_lines(draft, state)
     method_lines.extend(value_lines)
     if draft.get('method_text'): method_lines.append(draft['method_text'])
-    text = _insert(text, '## 实验方案', '\n'.join(method_lines))
+    for operation in draft.get('method_operations', []):
+        value = operation.get('text')
+        attempt = operation.get('attempt', 1)
+        if not isinstance(value, str) or not value.strip() or type(attempt) is not int or attempt < 1:
+            raise C.SkillError('操作须提供实际内容，尝试号须为正整数')
+        if operation.get('executed', True) is not True:
+            raise C.SkillError('method_operations 只接受实际操作')
+        _record_operation(draft, state, operation_changes, operation, value, attempt=attempt)
+    text = R.append_method(text, '\n'.join(method_lines))
     computed = E.prepare(p, draft, state, template, template_upgrade)
     if template and template['format'] == 'staged':
         for calculation in state['calculations'].values():
             definition = T.stage(template, calculation['stage'])
             if not any(step['id'] == calculation['step'] for step in definition['steps']):
                 raise C.SkillError('计算关联了未知模板步骤')
-    if state['calculations']:
-        section = E.render(state['calculations'])
-        if re.search(r'^## 上样计算\s*$', text, re.M):
-            text = re.sub(r'^## 上样计算\s*\n.*?(?=^## |\Z)', lambda m: section + '\n\n', text, flags=re.M | re.S)
-        else:
-            text = text.replace('## 结果', section + '\n\n## 结果', 1)
+    inline = _linked_calculations(draft, state)
+    text = R.write_operations(text, operation_changes, {} if old_layout else inline)
+    if old_layout and computed['changed']:
+        text = R.update_standalone_calculations(text, state_before['calculations'], state['calculations'], computed['changed'])
     if draft['action'] == 'pause':
         state['segments'].append({'action_id': draft['action_id'], 'status': 'completed', 'steps': copy.deepcopy(draft.get('operations', []))})
     if draft['action'] == 'pause' or state['followups']:
@@ -459,7 +534,7 @@ def preview(p, draft):
     text = W.metadata.render(text, status, at, previous=old_record.read_text(encoding='utf-8') if old_record.is_file() else None,
                              important=state.get('important'))
     if is_new or R.is_canonical(old_record.read_text(encoding='utf-8')):
-        R.validate(text, eid)
+        R.validate(text, eid, allow_standalone=old_layout and not is_new)
         state['record_format'] = 'canonical'
     if '{{' in text or re.search(r'\bTODO\b', text, re.I): raise C.SkillError('正式记录不能包含模板占位符或 TODO')
     if draft['action'] == 'correct' and not draft.get('reason'): raise C.SkillError('更正缺少依据')
@@ -513,7 +588,8 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
     if prepared['_skill_package']:
         state['skill_snapshot'], skill_writes = E.snapshot_writes(p, eid, prepared['_skill_package'])
     text = prepared['record'].replace('pending-experiment', eid)
-    if state.get('record_format') == 'canonical': R.validate(text, eid)
+    if state.get('record_format') == 'canonical':
+        R.validate(text, eid, allow_standalone=R.has_standalone_calculations(text))
     # New follow-up identity must use the allocated experiment id, not preview placeholder.
     if not draft.get('experiment'):
         state['followups'] = {}
@@ -534,7 +610,11 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
         state['inventory_previous_plan'] = C.sha256_file(plan_path) if plan_path.exists() else None
     elif (draft.get('inventory_review') or {}).get('mode') == 'none' and draft['inventory_review'].get('reason'):
         state.update(inventory='none', inventory_reason=draft['inventory_review']['reason'], inventory_review_round=state['record_round'])
-    else: state['inventory'] = 'review_pending'
+    elif not ((draft.get('calculations') or draft.get('calculation_links')) and
+              draft['action'] != 'final_results' and
+              not any(draft.get(key) for key in ('operations', 'method_operations', 'method_text',
+                                                'actual_values', 'results', 'inventory_review'))):
+        state['inventory'] = 'review_pending'
     state['record'] = {'path': f'实验/{eid}/{C.RECORD_NAME}', 'sha256': C.sha256_text(text),
                        'results_hash': C.sha256_text(W.result_section(text)), 'stale': False}
     state.update(updated=C.ts_now(), archived=False, archived_at=None)

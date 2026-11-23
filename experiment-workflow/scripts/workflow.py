@@ -23,7 +23,7 @@ def defaults(state):
                        'execution': {'status': 'open'}, 'archive_request': None,
                        'skill_snapshot': None, 'experiment_type': None, 'calculations': {},
                        'calculation_changes': [], 'record_history': [], 'actual_values': [],
-                       'input_resolutions': []}.items():
+                        'input_resolutions': [], 'record_operations': {}, 'calculation_operations': {}}.items():
         state.setdefault(key, copy.deepcopy(value))
     return state
 
@@ -289,7 +289,7 @@ def start(p, request_id, input_file, eid=None, affects_results=(), affects_analy
 
 
 def write_record(p, eid, source, approve_current_hash=None, affects_results=None, migrate=False,
-                 text_override=None, migration_preview_hash=None):
+                 text_override=None, migration_preview_hash=None, unmatched_calculations=None):
     state = read_state(p, eid)
     text = text_override if text_override is not None else Path(source).read_text(encoding='utf-8')
     for heading in ('## 目的', '## 实验方案', '## 结果', '## 附件'):
@@ -306,7 +306,7 @@ def write_record(p, eid, source, approve_current_hash=None, affects_results=None
     old_canonical = bool(old and (state.get('record_format') == 'canonical' or R.is_canonical(old)))
     if old and not old_canonical and R.is_canonical(text) and not migrate:
         raise C.SkillError('旧格式记录需先预览并明确迁移，不自动重排')
-    if migrate and (not old or old_canonical):
+    if migrate and (not old or not R.needs_migration(old)):
         raise C.SkillError('仅旧格式记录可显式迁移')
     if affects_results is not None:
         invalidate_results(state, affects_results)
@@ -318,9 +318,12 @@ def write_record(p, eid, source, approve_current_hash=None, affects_results=None
     status, at = properties(state)
     text = metadata.render(text, status, at, previous=old, important=state.get('important'))
     if old is None or old_canonical or migrate:
-        R.validate(text, eid)
+        R.validate(text, eid, allow_standalone=bool(old and not migrate and R.has_standalone_calculations(old)))
         state['record_format'] = 'canonical'
-    if migrate: state['migration_preview_hash'] = migration_preview_hash
+    if migrate:
+        state['migration_preview_hash'] = migration_preview_hash
+        if unmatched_calculations:
+            state['unmatched_loading_calculations'] = unmatched_calculations
     writes = H.prepare(p, eid, state, old, text, 'record-' + uuid.uuid4().hex, '明确保存合并后的实验记录')
     state['record'] = {'path': stored_path(p, target), 'sha256': C.sha256_text(text), 'stale': False,
                        'results_hash': C.sha256_text(result_section(text))}
@@ -491,6 +494,7 @@ def main():
     for name in ('migrate-preview', 'migrate'):
         arg = sub.add_parser(name); arg.add_argument('--experiment', required=True)
         if name == 'migrate': arg.add_argument('--preview-hash', required=True)
+        arg.add_argument('--calculation-map', help='已确认的旧计算归属 JSON 文件')
     for name in ('status', 'record', 'analysis', 'organize', 'inventory', 'issues', 'finalize', 'important'):
         arg = sub.add_parser(name); arg.add_argument('--experiment', required=True)
         if name == 'record':
@@ -515,8 +519,12 @@ def main():
     args = parser.parse_args()
     try:
         p = C.Project(C.find_project_root(args.project))
+        calculation_map = None
+        if getattr(args, 'calculation_map', None):
+            calculation_map = json.loads(Path(args.calculation_map).read_text(encoding='utf-8-sig'))
         if args.cmd == 'migrate-preview':
-            C.ok(result=R.migration_preview(p, args.experiment))
+            state = peek_state(p, args.experiment) if state_path(p, args.experiment).is_file() else None
+            C.ok(result=R.migration_preview(p, args.experiment, calculation_map, state))
             return
         with C.FileLock(p.state / 'workflow.lock'):
             recover_actions(p)
@@ -533,11 +541,12 @@ def main():
                 if state.get('migration_preview_hash') == args.preview_hash:
                     result = {'experiment': args.experiment, 'noop': True, 'record': state.get('record')}
                 else:
-                    prepared = R.migration_preview(p, args.experiment)
+                    prepared = R.migration_preview(p, args.experiment, calculation_map, state)
                     if prepared['preview_hash'] != args.preview_hash:
                         raise C.SkillError('旧记录或迁移预览已变化，请重新预览并确认')
                     result = write_record(p, args.experiment, None, approve_current_hash=prepared['source_hash'], migrate=True,
-                                          text_override=prepared['record'], migration_preview_hash=args.preview_hash)
+                                           text_override=prepared['record'], migration_preview_hash=args.preview_hash,
+                                           unmatched_calculations=prepared['unmatched_calculations'])
             elif args.cmd == 'analysis':
                 result = update_analysis(p, args.experiment, args.task, args.status, args.skill,
                     args.skill_version, args.inputs, args.outputs, args.params, args.reason)

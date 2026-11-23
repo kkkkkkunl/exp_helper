@@ -31,7 +31,9 @@
 | skill_evidence_hash / skill_upgrade | 可选的既有计算依据绑定／明确技能升级（skill、confirmed、reason）；升级须展示前后依据、文件差异及影响后确认 |
 | actual_date / purpose | 用户提供或可追溯的实际日期及目的 |
 | samples | 已有具体样品编号列表 |
-| operations | sample、stage、step、executed 和 values；只对实际执行设 true |
+| operations | sample、stage、step、executed 和 values；只对实际执行设 true。用 actual_date 指定操作日期，未单列时可用本次明确提供的实际日期。可提供稳定 operation_id 区分重复操作 |
+| method_operations | 普通记录中可关联计算的实际操作数组。每项提供 sample、stage、step、text 以及 actual_date，可选 operation_id 和 attempt。其他说明沿用 method_text |
+| calculation_links | 计算标识到操作标识的映射，用于明确重复或补录操作的计算归属 |
 | values | 字段 id → value、unit、source；实际输入为 user |
 | confirmed_fields | 当前步骤中用户已明确确认的模板操作参数 id；不能确认缺失实测值 |
 | inventory_items | 本轮实际库存事件，保持稳定 event_id；未登记试剂不自动建账 |
@@ -56,7 +58,7 @@ py -3.9 -B scripts/stage_workflow.py --project <项目根> resume --experiment <
 
 预览哈希绑定实际记录、状态、样品和模板。预览后有变化须重新展示确认。首次保存才分配新编号；动作日志覆盖本地记录与收据，失败后重放原动作恢复，不重复增加记录轮次。需要恢复中断本地动作时显式调用 `workflow.py --project ... recover`。
 
-计算结果与采用技能内容也绑定预览。首次保存固定实际使用的完整目标技能内容依据，resume 继续使用旧依据而非安装目录新版本。计算记录独立于已执行方法和实测字段，保存时不能用拟用量自动填充 operations 或库存清单。记录修改前的完整旧版进入项目根 history，同一动作恢复复用首次历史身份；日历同步或归档内部收据不制造无内容变化历史。
+计算结果与采用技能内容也绑定预览。首次保存固定实际使用的完整目标技能内容依据，resume 沿用已固定内容。正式记录把计算放在当天的对应实际操作之后，明确标识拟用量。实际操作、日期或归属尚未明确时，已授权计算保存在内部。库存清单以实际用量为依据。记录修改前的完整旧版进入项目根 history，同一动作恢复复用首次历史身份；日历同步或归档内部收据不制造无内容变化历史。
 
 ## 样品、分支与更正
 

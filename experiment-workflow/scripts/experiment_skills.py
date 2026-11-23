@@ -311,10 +311,20 @@ def prepare(p, draft, state, template, template_upgrade=None):
         seen.add(key)
         for field in ('sample', 'stage', 'step'):
             if not request.get(field): raise C.SkillError(f'计算缺少 {field}')
+        old = calculations.get(key)
+        operation_id = request.get('operation_id', (old or {}).get('operation_id'))
+        if operation_id is not None:
+            operation_id = C.safe_id(operation_id)
+        operation = state.get('record_operations', {}).get(operation_id, {})
         expected_attempt = state.get('stage_progress', {}).get(request['sample'], {}).get(request['stage'], {}).get('attempt', 1)
+        attempt = request.get('attempt', operation.get('attempt', (old or {}).get('attempt', expected_attempt)))
+        if type(attempt) is not int or attempt < 1:
+            raise C.SkillError('计算尝试号须为正整数')
         info = {k: copy.deepcopy(request[k]) for k in
                 ('sample', 'stage', 'step', 'calculation', 'inputs', 'params', 'depends_on', 'rule_type') if k in request}
-        info.update(id=key, attempt=expected_attempt, source='calculated')
+        info.update(id=key, attempt=attempt, source='calculated')
+        if operation_id is not None:
+            info['operation_id'] = operation_id
         dependencies = info.get('depends_on', [])
         if key in dependencies or any(dep not in calculations for dep in dependencies):
             raise C.SkillError('计算依赖须先存在且不得引用自身')
@@ -353,7 +363,6 @@ def prepare(p, draft, state, template, template_upgrade=None):
         info.update(answer)
         if answer['status'] == 'computed':
             recomputed.add(key)
-        old = calculations.get(key)
         if old != info:
             reason = request.get('reason') or draft.get('reason') or (upgrade or {}).get('reason')
             if key in stale and template_upgrade:
@@ -363,6 +372,8 @@ def prepare(p, draft, state, template, template_upgrade=None):
             if old:
                 state.setdefault('calculation_changes', []).append({'id': key, 'before': old,
                     'reason': reason, 'action_id': draft['action_id']})
+                if info.get('operation_id') != old.get('operation_id'):
+                    state.get('calculation_operations', {}).pop(key, None)
             calculations[key] = info
             changed.add(key)
     visiting, visited = set(), set()
@@ -399,22 +410,28 @@ def prepare(p, draft, state, template, template_upgrade=None):
                                                 if old_files.get(k) != package['files'].get(k))} if upgrade else None}
 
 
-def render(calculations):
-    if not calculations: return ''
-    lines = ['## 上样计算', '', '以下为计算用量；实际执行与实际用量另见实验方法。', '']
-    for key, item in calculations.items():
-        lines += [f'### {key}（{item["sample"]} / {item["stage"]} / {item["step"]}）', '',
-                  f'- 状态：{item["status"]}；来源：skill 计算；尝试：{item["attempt"]}',
-                  f'- 技能：{item.get("skill", "未解析")}；依据哈希：{item.get("skill_hash", "未知")}',
-                  f'- 规则：{item.get("basis", item.get("calculation", ""))}',
-                  '- 输入：' + json.dumps(item.get('inputs', {}), ensure_ascii=False),
-                  '- 参数：' + json.dumps(item.get('params', {}), ensure_ascii=False)]
-        if item.get('formula_definition'):
-            lines.append(f'- 方法：{item["template_name"]} {item["template_version"]}；依据哈希：{item["template_hash"]}')
-            lines.append('- 配制公式及来源：' + json.dumps(item['formula_definition'], ensure_ascii=False))
-        if item.get('status') == 'computed':
-            lines.append('- 计算用量：' + json.dumps(item.get('outputs', {}), ensure_ascii=False))
-        else:
-            lines.append('- 待处理：' + str(item.get('reason', '需复核')))
-        lines.append('')
-    return '\n'.join(lines)
+def render_legacy_entry(key, item):
+    header = f'### {key}（{item["sample"]} / {item["stage"]} / {item["step"]}）'
+    return header + '\n\n' + '\n'.join('- ' + line for line in calculation_details(item, '计算用量'))
+
+
+def calculation_details(item, amount_label):
+    lines = [f'状态：{item["status"]}；来源：skill 计算；尝试：{item["attempt"]}',
+             f'技能：{item.get("skill", "未解析")}；依据哈希：{item.get("skill_hash", "未知")}',
+             f'规则：{item.get("basis", item.get("calculation", ""))}',
+             '输入：' + json.dumps(item.get('inputs', {}), ensure_ascii=False),
+             '参数：' + json.dumps(item.get('params', {}), ensure_ascii=False)]
+    if item.get('formula_definition'):
+        lines.append(f'方法：{item["template_name"]} {item["template_version"]}；依据哈希：{item["template_hash"]}')
+        lines.append('配制公式及来源：' + json.dumps(item['formula_definition'], ensure_ascii=False))
+    if item['status'] == 'computed':
+        lines.append(amount_label + '：' + json.dumps(item.get('outputs', {}), ensure_ascii=False))
+    else:
+        lines.append('待处理：' + str(item.get('reason', '需复核')))
+    return lines
+
+
+def render_inline(key, item):
+    return f'  - **上样计算（{key}）**\n' + ''.join(
+        f'    - {line}\n' for detail in calculation_details(item, '拟用量') for line in detail.splitlines()
+    )

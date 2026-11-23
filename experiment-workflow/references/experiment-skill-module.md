@@ -23,6 +23,7 @@ py -3.9 -B scripts/project.py activate --project <项目根> --started --experim
 |---|---|
 | id / calculation | 当前计算稳定标识／技能中的计算名 |
 | sample / stage / step | 对应具体样品、阶段及步骤，支持操作前计算 |
+| operation_id / attempt | 可选的对应操作标识及尝试号，用于重复操作或补录。阶段保存可用 calculation_links 确认已保存计算的归属 |
 | inputs | 输入名到 value、unit、source 的映射；source 为 user、confirmed_parameter 或有可追溯依赖的 calculated |
 | params | 本次已明确参数；按 skill 要求提供，不静默补默认值 |
 | depends_on | 已存在或本轮前面计算的 id 列表，变更只影响依赖下游 |
@@ -31,7 +32,7 @@ py -3.9 -B scripts/project.py activate --project <项目根> --started --experim
 
 草稿同时提供 `experiment_type`，可选 `experiment_skill` 或用户 `plan`。`skill_evidence_hash` 可绑定此前激活时取得的依据哈希，源内容变化须重算并展示。preview 返回独立 calculations、skill 状态、拟写记录及确认哈希，不持久化草稿。
 
-阶段确认或暂停 save 后记录计算输入、单位、依据、参数和结果。未执行步骤依然未执行，实际上样量仍由 operations 的实际字段或用户 method_text 记录。仅保存计算不产生库存消耗，不改变 completed/completed_at 或结束意图。实际操作与计算量不同可以并存，库存以实际量及已展示授权清单为准。
+阶段确认或暂停 save 后保存计算输入、单位、依据、参数和结果。已确认日期和归属的计算紧跟当天对应操作，实际用量依实际操作记录。操作未执行或归属未确认时，计算依据保存在内部。仅保存计算不产生库存消耗，不改变 completed/completed_at 或结束意图。
 
 ## 技能作者的可选可执行契约
 
