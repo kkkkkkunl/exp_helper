@@ -68,6 +68,17 @@
 - **WHEN** 记录中的一个 RNA 样本继承自此前实验
 - **THEN** 正文保留样本及来源实验的链接，同时实际数值后不拼接用户消息或系统读取过程
 
+### Requirement: Present shared sample information once
+各类实验的样品表 SHALL 保留编号、名称及逐行追溯所需字段。表内有两份或以上样品时，非标识字段只有在全部样品的值、单位和适用条件均已确认一致后，才从表内移至紧随该表的一行共用说明。存在差异或缺项的字段 SHALL 保留整列，未知单元格留空。记录预览和正式正文使用相同规则，逐样品的原始数据及来源 SHALL 保留。
+
+#### Scenario: Several fields apply to every sample in the table
+- **WHEN** 同一张表内的样品明确采用相同的处理和记录方式
+- **THEN** 表中保留样品标识，两个共同字段各呈现一次，合并在表后同一行并标明适用于全表
+
+#### Scenario: One sample differs or its value is unknown
+- **WHEN** 两份样品的字段值相同，另一份样品的值不同或尚未确认
+- **THEN** 该字段保留整列，已确认值按样品填写，未知单元格留空
+
 ### Requirement: Explicit persistence boundaries
 系统 SHALL 将普通数值回答及会话内计算保留为会话草稿；明确阶段确认、暂停或最终结果指令才授权对应实验记录及恢复状态的写入。阶段确认或暂停保存 SHALL 覆盖已展示的计算输入、单位、依据和结果，包含尚未实际执行的拟用量；保存计算不得改变步骤实际执行状态。未保存草稿 SHALL 不被报告为可跨会话恢复的进度。
 
