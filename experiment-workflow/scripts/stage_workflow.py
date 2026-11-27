@@ -9,6 +9,7 @@ import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import _common as C
+import _preparation_delivery as Delivery
 import workflow as W
 import stage_templates as T
 import calendar_bridge as B
@@ -58,8 +59,10 @@ def template_for(p, draft, state):
             raise C.SkillError('继续实验不得静默切换模板')
         return template
     if draft.get('plan'):
-        return {'name': draft['plan'], 'format': 'plain', 'version': 'user-provided',
-                'source': 'user', 'content': draft['plan'], 'sha256': C.sha256_text(draft['plan']), 'data': None}
+        plan = draft['plan']
+        name = plan if '\n' not in plan and '\r' not in plan else '用户提供的方案'
+        return {'name': name, 'format': 'plain', 'version': 'user-provided',
+                'source': 'user', 'content': plan, 'sha256': C.sha256_text(plan), 'data': None}
     # Old ordinary records do not acquire a staged template from a changed project default.
     if draft.get('experiment') and not draft.get('template'): return None
     if draft.get('session_template') is not None:
@@ -438,6 +441,9 @@ def preview(p, draft):
         raise C.SkillError('保存动作须为 confirm/pause/final_results/correct/upgrade')
     if not isinstance(draft.get('action_id'), str) or not draft['action_id'].strip() or not draft.get('raw_input'):
         raise C.SkillError('动作需要稳定 action_id 和用户原话 raw_input')
+    preparation_deliveries = Delivery.session_receipts(draft.get('preparation_deliveries', []), C.now_cn())
+    if preparation_deliveries and draft.get('experiment'):
+        raise C.SkillError('会话准备提醒凭据仅随本实验首次保存关联')
     for conflict in draft.get('conflicts', []):
         if conflict.get('resolved') is True and not str(conflict.get('value', '')).strip():
             raise C.SkillError('冲突标记为已解决时须给出经确认的实际值')
@@ -557,6 +563,7 @@ def preview(p, draft):
     return {'preview_hash': token, 'record': text, 'state': state, 'template': template,
             'skill': computed['resolution'], 'skill_upgrade': computed['upgrade'], 'template_upgrade': template_upgrade,
             'calculations': list(state['calculations'].values()), '_skill_package': computed['package'],
+            '_preparation_deliveries': preparation_deliveries,
             'inventory': inventory_plan, 'conditions': conditions,
             'next_action': 'resolve_conditions' if conditions or questions['questions'] else 'review_and_confirm',
             'prompts': stage_prompts, 'questions': questions, 'pending_times': pending_times,
@@ -629,6 +636,7 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
     writes = H.prepare(p, eid, state, target.read_text(encoding='utf-8') if target.exists() else None,
                        text, action_id, draft.get('reason') or (draft.get('skill_upgrade') or {}).get('reason') or draft['raw_input'])
     writes.update(skill_writes)
+    writes.update(Delivery.first_save_writes(p, eid, prepared['_preparation_deliveries']))
     writes.update({raw_path: draft['raw_input'], target: text, W.state_path(p, eid): C.json_text(state),
                    registry_path: C.json_text(registry), path: C.json_text(receipt)})
     manifest = p.experiment_dir(eid) / '归档清单.json'

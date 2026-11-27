@@ -26,6 +26,7 @@
 | experiment | 已有编号；新实验省略 |
 | template / template_version / entry | 明确选择的方法模板、会话选定版本和合法入口；新实验首次保存须携带选定版本 |
 | session_template | 新实验在会话选定时读取的完整模板对象；首次保存前保留在内存并传入预览和保存 |
+| preparation_deliveries | 可选。首次保存的预览和保存可携带本实验会话内已展示提醒的日期及发送标识。按[实验前准备清单](preparation-checklist.md)从实际交付结果取得 |
 | experiment_type / experiment_skill / plan | 已确定实验类型、可选明确技能选择或用户方案；不靠关键词猜测开始意图 |
 | calculations | 独立计算数组，包含 id、calculation、sample、stage、step、inputs、params、可选 depends_on 与更正 reason，详见实验技能模块 |
 | skill_evidence_hash / skill_upgrade | 可选的既有计算依据绑定／明确技能升级（skill、confirmed、reason）；升级须展示前后依据、文件差异及影响后确认 |

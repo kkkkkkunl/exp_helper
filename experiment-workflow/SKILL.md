@@ -18,6 +18,7 @@ description: 实验及方案确定后启动对应技能，按步骤计算并交�
 - 已有项目用 project.py find 定位。仅安装、首次初始化或维护时读取 [安装说明](references/setup.md)，保留已有配置。
 - 普通记录、补录只读 [记录模块](references/record-module.md)。数值回答保持会话草稿，明确保存才写入文件。
 - 用户明确开始或继续实验，类型及模板或方案确定后，立即读 [实验技能与计算](references/experiment-skill-module.md)，按用户指定→模板绑定→实验类型定位目标 skill，只加载当前步骤相关内容。讨论备选不激活，不等待结果阶段或另发计算指令。
+- 对明确开始或继续执行的实验，在给出操作提示前按 [实验前准备清单](references/preparation-checklist.md) 处理本次提醒。首次列整次实验的物料，按北京时间跨天续接时只列本次拟执行步骤。同日已展示、单纯补录、查阅模板、查询状态和讨论备选均直接进入对应流程。
 - 使用阶段模板、暂停、继续、继承样品或明确最终结果时读 [阶段交互模块](references/stage-record-module.md)；只有编写、校验或升级模板时再读 [模板规范](references/stage-template-rules.md)。
 
 - 当前步骤涉及常规细胞铺板，或所选方法为这一步定义了待配制溶液时，读 [铺板与试剂配制](references/preparation.md)。输入齐全时立即预览拟用量，按既有保存规则留痕。
