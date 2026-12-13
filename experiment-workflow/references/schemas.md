@@ -152,7 +152,7 @@ v2 使用 OS 文件锁，进程退出后释放；不按时间删除锁文件。�
 
 ## v3 文档属性与内部状态（历史兼容）
 
-实验记录只自动维护 completed、completed_at，表示结果整理完成，不表示分析完成或已归档。没有整理任务时为 false/null。status 不再是文档的自动属性；已有其他自定义属性保留。
+文档 `completed`、`completed_at` 只表示执行是否结束及完成时间，默认 false/null。取消后恢复 false/null。保留其他自定义属性，不再自动维护 status。
 
 内部 workflow.json 的 result_tasks 保存整理任务状态、完成时间、结果证据及 analysis_tasks 关联；analysis 保存实际分析进度；archived/archived_at 保存归档状态；inventory 保存本轮库存核查状态。新存储的本项目文件路径相对项目根，随项目目录迁移。
 
@@ -163,7 +163,7 @@ workflow.json 的 version 为 4，保留旧字段并增加 template_snapshot、s
 
 模板快照同时核验原文、解析内容及哈希，显式升级保留旧快照与进度。步骤分别保存 executed、complete、values、missing；本次暂停 segments.completed 不代表未做步骤 complete。字段及格式见 [模板规范](stage-template-rules.md)。
 
-记录管理 completed、completed_at、important，其他执行／同步状态留内部。整理任务可有 files 或 text_evidence（text、request_id、sha256、source_sha256），文字结果不要求文件。
+记录管理 completed、completed_at、important，其他执行／同步状态留内部。手动勾选实验记录上的「完成」时，`completed` 为 true，`completed_at` 记录完成时间，`execution.status` 为 `ended`。人工选择与取消规则见[完成与重要性](archive-module.md#完成与重要性)。结果整理进度以 `result_tasks` 为准。整理任务可有 files 或 text_evidence（text、request_id、sha256、source_sha256），文字结果不要求文件。
 
 样品增加 material_type、produced_by（experiment、stage、attempt、inputs、operation_id）及可选 provenance，保留 parent 分装和 sources 混合语义。新材料独立编号；库存 adjust 提供 note 及 correction_of 或 basis，metadata 可更正材料来源，concentrations 纳入计划确认。
 

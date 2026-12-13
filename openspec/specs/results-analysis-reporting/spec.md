@@ -18,15 +18,15 @@
 - **THEN** 系统按该 skill 计算并展示上样量，不要求用户再说一次计算，也不自动执行尚未请求的统计分析
 
 ### Requirement: Skill-owned loading calculations and bounded failures
-计算公式、单位约束及适用条件 SHALL 来自选定 skill，输入采用本次方案来源或用户提供、明确确认的参数，实测信息 SHALL 不由默认值生成。系统 SHALL 只集中收集当前步骤缺项；未知值不填零。缺参、单位不兼容、负补液量或违反已提供约束时 SHALL 明确原因，不将异常值作为可执行上样方案，只暂停相关样品或步骤。
+实验级技能 SHALL 执行与校验计算。待配制溶液的公式、输入输出单位及适用条件 SHALL 依据所选方法模板的版本，其余实验计算的规则 SHALL 来自选定技能。输入采用本次方案来源或用户提供、明确确认的参数，实测信息 SHALL 来自实际来源。系统 SHALL 只集中收集当前步骤缺项。缺参、单位不兼容、负补液量或违反已提供约束时 SHALL 明确原因，只暂停相关样品或步骤。
 
 #### Scenario: One sample lacks a required concentration
 - **WHEN** 多个样品中只有一个缺少当前步骤必须的浓度
-- **THEN** 系统列出该样品缺项，不猜测其上样量，其他输入齐全且无依赖的样品仍可计算
+- **THEN** 系统列出该样品缺项，其他输入齐全且无依赖的样品仍可计算
 
 #### Scenario: The inputs produce a negative water volume
-- **WHEN** skill 校验发现输入导致负补液量或单位条件不满足
-- **THEN** 系统展示异常及依据，暂停受影响计算，不将数值默认为零或当作可执行方案
+- **WHEN** 技能校验发现输入导致负补液量或单位条件不满足
+- **THEN** 系统展示异常及依据，暂停受影响计算
 
 ### Requirement: Freeze skill evidence and review targeted recalculations
 首次保存时系统 SHALL 固定实际使用的技能版本或可恢复的内容依据及计算参数，同一实验跨会话续接 SHALL 沿用该依据，不因技能安装更新静默替换。升级 SHALL 先展示差异及受影响计算，经明确确认后重算相关部分并保留原依据；未保存计算随输入更新，已保存更正 SHALL 留存历史，只标记依赖变化的下游待复核，不倒改实际操作或重置无关任务。
@@ -70,3 +70,47 @@
 #### Scenario: No user-provided conclusion
 - **WHEN** 用户请求汇报但未提供结论或后续计划
 - **THEN** 系统省略该部分，不生成填空式结论，图片及数值保持来源一致
+
+### Requirement: Calculate cell seeding preparation per shared mixture
+
+常规细胞铺板 SHALL 按已确认可共用的混合液汇总计划铺板数，每份混合液增加 0.5 孔或培养容器当量。系统 SHALL 依次输出计划铺板数、配制当量、目标细胞总数、所需细胞悬液和补加培养基体积。培养基体积 SHALL 为配制总体积扣除悬液体积后的余额。96、48、24、12、6 孔板的默认终体积 SHALL 分别为每孔 100、200、500、500、1,000 μL，T25 培养瓶默认终体积 SHALL 为每瓶 1,000 μL。计算与实际操作及消耗 SHALL 分别记录。
+
+#### Scenario: Add half a unit once for a shared mixture
+- **WHEN** 两组各计划铺 2 孔并确定共用一份混合液
+- **THEN** 计划铺板数为 4，细胞总量及配液体积按 4.5 孔计算
+
+#### Scenario: Add half a unit for each independent mixture
+- **WHEN** 两组各计划铺 2 孔且分别配制
+- **THEN** 每份混合液各按 2.5 孔计算
+
+#### Scenario: Pause a mixture whose concentration is missing or too low
+- **WHEN** 其中一份混合液缺少浓度、单位不兼容或算得负补加量
+- **THEN** 系统报告该份混合液的问题，独立且输入齐全的混合液仍可计算
+
+### Requirement: 按范围导出记录和批量资料
+
+系统 SHALL 支持单项及批量导出 Markdown、PDF、可编辑 Word、Excel 表格和可编辑 PPT 汇报。区分记录含正文图片、实验资料含原始附件及分析结果、完整备份含历史版本和内部追溯。输出列明范围、来源版本、缺失项与失败项，不改变正式状态。
+
+#### Scenario: 同名文件与外部引用
+
+- **WHEN** 用户批量导出两次实验，其中包含同名附件和失效外链
+- **THEN** 按来源区分同名文件，缺项能定位到实验，不把不完整包报告为完整备份，未选中的记录不外泄
+
+#### Scenario: 导出精选汇报
+
+- **WHEN** 用户选择指定结果版本制作 PPT，未提供结论
+- **THEN** 沿用现行汇报规范，首页合并标题、目的和方法，结果从第二页开始，仅使用选定版本，原图不被改写，无自动补写结论或新统计
+
+#### Scenario: 在无模型环境导出
+
+- **WHEN** 用户离线导出含自定义表格的记录及选定数据
+- **THEN** 正文、表头、单位与图片相符，Word 可编辑、Excel 保留数值和标识，明确列出无法呈现的部分
+
+### Requirement: A4 打印和连续排版
+
+系统 SHALL 支持打印预览、单项或批量打印、连续排版、自定义页眉页脚、页码及可选签字栏，支持隐藏内部字段和文件路径。
+
+#### Scenario: 多页表格和大图
+
+- **WHEN** 用户选择两份带长表和图片的记录，启用连续页码并隐藏路径
+- **THEN** 预览和打印顺序、分页及页码一致，标明每份记录身份，无截断或泄露隐藏字段，正式文档不变

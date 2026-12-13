@@ -61,14 +61,40 @@ def operation_date(value):
     raise C.SkillError('操作日期须为 YYYY-MM-DD')
 
 
-def validate(text, eid, *, allow_standalone=False):
+def unresolved(text,previous=None):
+    """Workbook filenames are note references, not unfilled business fields."""
+    if re.search(r'\bTODO\b',text,re.I):
+        return True
+    if '{{' not in text:
+        return False
+    from collections import Counter
+    old=Counter(line for line in (previous or '').splitlines() if '{{' in line)
+    fence=None
+    for line in text.splitlines():
+        if fence and line.strip()==fence:
+            fence=None
+        match=re.fullmatch(r'\s*(```+|~~~+)sheet\s*',line,re.I)
+        if match:
+            fence=match[1]
+        if '{{' not in line:
+            continue
+        if old[line]:
+            old[line]-=1
+            continue
+        if fence and re.fullmatch(r'\s*filename:\s*.+?\.xlsx["\x27]?\s*',line,re.I) and '{{' not in line.replace('{{title}}',''):
+            continue
+        return True
+    return False
+
+
+def validate(text, eid, *, allow_standalone=False, previous=None):
     header, body = metadata.split(text)
     if not header:
         raise C.SkillError('新记录缺少模板元信息')
     props = metadata.blocks(header)[1]
     for key in ('completed', 'completed_at', 'important'):
         if key not in props: raise C.SkillError(f'新记录缺少元信息 {key}')
-    if TOKEN.search(text) or re.search(r'\bTODO\b', text, re.I):
+    if unresolved(text,previous):
         raise C.SkillError('正式记录不能包含模板占位符或 TODO')
     required = [(len(m.group(1)), m.group(2)) for m in HEADING.finditer(metadata.split(template_text())[1])
                 if len(m.group(1)) > 1]

@@ -48,12 +48,16 @@ def binding(p):
 def onboarding(p):
     cfg = binding(p)
     return {'status': cfg.get('status', 'needs_setup'),
-            'next_action': None if cfg.get('status') == 'ready' else 'choose_calendar_and_connect',
+            'next_action': None if cfg.get('status') in ('ready','local') else 'choose_calendar_and_connect',
             'required_capabilities': sorted(CAPABILITIES),
-            'guidance': '首次安装由宿主询问服务及目标，复用或安装对应插件/MCP，并完成用户登录；不得把未连接报告为成功'}
+            'guidance': '首次初始化可选择仅本地，或询问服务与目标日历，通过对应插件/MCP 完成连接和能力验证'}
 
 
 def configure(p, provider, calendar_id, capabilities, time_zone='Asia/Shanghai'):
+    if provider=='local':
+        tz(time_zone)
+        C.atomic_write_text(p.state/'calendar.json',C.json_text({'status':'local','timezone':time_zone}))
+        return onboarding(p)
     cfg = {'provider': provider, 'calendar_id': calendar_id, 'capabilities': list(capabilities),
            'timezone': time_zone, 'status': 'ready'}
     problems = validate_config(cfg)
@@ -64,6 +68,22 @@ def configure(p, provider, calendar_id, capabilities, time_zone='Asia/Shanghai')
 
 def schedule_value(schedule, time_zone):
     schedule = schedule or {}
+    if schedule.get('period'):
+        if schedule['period'] not in ('上午','下午') or any(schedule.get(k) for k in ('time','end','minutes')):
+            raise C.SkillError('请选择半天或精确时段')
+        if not schedule.get('date'):
+            return None,['date']
+        from desk_calendar import timing
+        return timing(time_zone,schedule['date'],schedule['period']),[]
+    if schedule.get('end'):
+        missing=[k for k in ('date','time') if not schedule.get(k)]
+        if missing:
+            return None,missing
+        from desk_calendar import timing
+        precise=timing(time_zone,schedule['date'],time=schedule['time'],end=schedule['end'],minutes=schedule.get('minutes'))
+        zone=tz(time_zone)
+        return dict(start=datetime.fromisoformat(precise['date']+'T'+precise['time']).replace(tzinfo=zone).isoformat(),
+                    end=datetime.fromisoformat(precise['end']).replace(tzinfo=zone).isoformat(),timezone=time_zone),[]
     missing = [key for key in ('date', 'time', 'minutes') if schedule.get(key) is None or schedule.get(key) == '']
     if missing: return None, missing
     minutes = schedule['minutes']
@@ -108,17 +128,44 @@ def prepare(p, eid, fid, schedule=None):
     item = state['followups'].get(fid)
     if not item: raise C.SkillError('未知日历待办')
     cfg = binding(p)
+    if item.get('inflight'):
+        return {'status':'awaiting_receipt','request':item['inflight']}
+    import desk_calendar as A
+    import desk_workspace as D
+    key=C.sha256_text(eid+'/'+fid)
+    agenda=A.items(p)
+    previous=agenda.get(key,{})
+    zone=p.cfg.get('timezone','Asia/Shanghai')
+    current={k:previous[k] for k in ('date','time','end','period') if k in previous} or item.get('schedule',{})
+    if schedule:
+        if A.locked(previous) and schedule.get('date',previous['date'])!=previous['date']:
+            return dict(status='needs_review',reason='日期已锁定，请先解锁',schedule=current)
+        if schedule.get('period') or schedule.get('time'):
+            if current.get('period') and schedule.get('time') and schedule.get('convert') is not True:
+                return dict(status='needs_review',reason='需要用户同意将半天转换为具体时段')
+            current={'date':current.get('date')}
+        current={**current,**schedule}
+    times,missing=schedule_value(current,zone)
+    if schedule and times:
+        D.guard(p)
+        slot=A.timing(zone,current['date'],current.get('period'),current.get('time'),current.get('end'),current.get('minutes'))
+        entry={k:v for k,v in previous.items() if k not in ('date','period','time','end')}
+        entry.update(slot,id=key,experiment=eid,stage=fid,title=item['title'],kind='实验计划',
+                     calendar=D.identity(p),time_source='manual',sync='pending')
+        agenda[key]=entry
+        item.update(schedule=slot,sync_status='pending')
+        W.action_transaction(p,{p.state/'agenda.json':C.json_text(agenda),W.state_path(p,eid):C.json_text(state)})
+    if times and times.get('period'):
+        return dict(status='local',followup=fid,schedule=times,
+                    external='等待用户同意转换时段' if cfg.get('status')=='ready' else '未同步')
+    if cfg.get('status') == 'local':
+        return dict(status='needs_schedule',missing=missing) if missing else dict(status='local',schedule=times)
     if cfg.get('status') != 'ready':
         return {**onboarding(p), 'followup': item}
     bound = item.get('binding')
     current_binding = [cfg['provider'], cfg['calendar_id']]
     if bound and bound != current_binding:
         return {'status': 'needs_review', 'reason': '待办属于另一日历，须明确迁移后再同步'}
-    if schedule:
-        item['schedule'] = {**item.get('schedule', {}), **schedule}
-    if item.get('inflight'):
-        # Never dispatch an uncertain create twice: host must submit its receipt first.
-        return {'status': 'awaiting_receipt', 'request': item['inflight']}
     if item.get('remote_id'):
         if item.get('sync_status') == 'synced': return {'status': 'synced', 'remote_id': item['remote_id']}
         if item.get('sync_status') == 'missing_remote': return {'status': 'needs_review', 'reason': '远端事项已删除，未自动重建'}
@@ -128,7 +175,6 @@ def prepare(p, eid, fid, schedule=None):
             op = 'find'
         else:
             op = 'create'
-    times, missing = schedule_value(item.get('schedule'), cfg.get('timezone', 'Asia/Shanghai'))
     if not item.get('remote_id') and missing:
         item['sync_status'] = 'needs_schedule'
         W.save_state(p, eid, state, invalidate_archive=False)

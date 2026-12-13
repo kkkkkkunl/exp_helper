@@ -6,7 +6,7 @@ sys.dont_write_bytecode = True
 import copy
 import json
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 import _common as C
 import _preparation_delivery as Delivery
@@ -23,23 +23,50 @@ import record_format as R
 def digest(value): return C.sha256_text(json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False))
 
 
-def _check_relative_time(value, raw_input, label):
+def _clock_text(value, label):
+    clock = str(value).strip()
+    if not re.fullmatch(r'[0-9]{1,2}:[0-9]{2}', clock):
+        raise C.SkillError(f'{label} 须提供有效的时刻，格式为 HH:mm')
+    try:
+        return datetime.strptime(clock, '%H:%M').strftime('%H:%M')
+    except ValueError as exc:
+        raise C.SkillError(f'{label} 时间无效') from exc
+
+
+def _prepare_relative_time(value, raw_input, label):
     evidence = value.get('time_evidence')
-    if not evidence: return True
+    if not evidence: return
     raw = str(value.get('raw', '')).strip()
-    if not raw or raw not in raw_input or not evidence.get('candidate') or not evidence.get('read_at') or evidence.get('estimated') is not True:
-        raise C.SkillError(f'{label} 相对时间缺少原话、北京时间候选、读取时刻或估计依据')
-    if not re.fullmatch(r'\d{2}:\d{2}', str(evidence['candidate'])):
-        raise C.SkillError(f'{label} 北京时间候选须为 HH:mm')
-    try: read_at = datetime.fromisoformat(str(evidence['read_at']))
-    except ValueError as exc: raise C.SkillError(f'{label} 北京时间读取时刻无效') from exc
-    if read_at.utcoffset() != timedelta(hours=8): raise C.SkillError(f'{label} 读取时刻须使用北京时间 +08:00')
-    if evidence.get('confirmed') is not True: return False
-    candidate = str(value.get('value'))
-    if not re.fullmatch(r'\d{2}:\d{2}', candidate): raise C.SkillError(f'{label} 确认后的时间须为 HH:mm')
-    hour, minute = map(int, candidate.split(':'))
-    if hour > 23 or minute > 59: raise C.SkillError(f'{label} 确认时间无效')
-    return True
+    if not raw or raw not in raw_input or not evidence.get('read_at') or evidence.get('estimated') is not True:
+        raise C.SkillError(f'{label} 相对时间缺少原话、读取时刻或估计依据')
+    timestamp = str(evidence['read_at'])
+    if timestamp.endswith('Z'):
+        timestamp = timestamp[:-1] + '+00:00'
+    try:
+        read_at = datetime.fromisoformat(timestamp)
+    except ValueError as exc:
+        raise C.SkillError(f'{label} 读取时刻无效') from exc
+    if read_at.utcoffset() is None:
+        raise C.SkillError(f'{label} 读取时刻须包含时区偏移')
+    candidate = evidence.get('candidate')
+    evidence['candidate'] = (_clock_text(candidate, label) if candidate is not None
+                             else read_at.astimezone(C.CN_TZ).strftime('%H:%M'))
+    if evidence.get('confirmed') is True:
+        _clock_text(value.get('value'), label)
+    elif value.get('value') is None:
+        value['value'] = evidence['candidate']
+
+
+def _time_pending(value):
+    evidence = value.get('time_evidence')
+    return bool(evidence and evidence.get('confirmed') is not True)
+
+
+def _display_actual_value(item, label):
+    if item.get('kind') == 'time' or item.get('time_evidence'):
+        return _clock_text(item['value'], label)
+    unit = item.get('unit')
+    return str(item['value']) + (' ' + str(unit) if unit else '')
 
 
 def fresh(eid):
@@ -64,6 +91,7 @@ def template_for(p, draft, state):
         return {'name': name, 'format': 'plain', 'version': 'user-provided',
                 'source': 'user', 'content': plan, 'sha256': C.sha256_text(plan), 'data': None}
     # Old ordinary records do not acquire a staged template from a changed project default.
+    if draft.get('blank') and not draft.get('template'): return None
     if draft.get('experiment') and not draft.get('template'): return None
     if draft.get('session_template') is not None:
         template = copy.deepcopy(draft['session_template'])
@@ -83,7 +111,13 @@ def template_for(p, draft, state):
                 raise C.SkillError('会话配套记录模板校验失败')
             R.render('pending-experiment', template=template)
         return template
-    return T.select(p, draft.get('template'), draft.get('template_version'))
+    selected = T.select(p, draft.get('template'), draft.get('template_version'),
+                        record_ref=draft.get('record_ref'), field_actions=draft.get('field_actions'),
+                        generic_record=draft.get('generic_record', False))
+    if selected and 'record_layout' not in selected:
+        import template_center
+        selected = template_center.choose(p, selected, None)
+    return selected
 
 
 def _stages(template): return {s['id']: s for s in ((template or {}).get('data') or {}).get('stages', [])}
@@ -207,7 +241,7 @@ def _advance(p, draft, state, template, sample_data, operation_changes):
         conditions.extend(f'{sample}/{stage_id}: {key}' for key in unmet)
         values, missing = T.values(p, step, op.get('values', {}), op.get('confirmed_fields', []))
         for fid, value in list(values.items()):
-            if not _check_relative_time(value, draft['raw_input'], fid):
+            if _time_pending(value):
                 values.pop(fid); missing.append(fid)
         old = current['steps'].get(step_id)
         info = {'executed': op['executed'], 'values': values, 'missing': missing,
@@ -225,7 +259,8 @@ def _advance(p, draft, state, template, sample_data, operation_changes):
             rendered = []
             for key, value in values.items():
                 label = next(f['label'] for f in step['fields'] if f['id'] == key)
-                actual = {'unmeasured': '未测定', 'not_applicable': '不适用'}.get(value.get('status')) or str(value['value']) + (' ' + str(value['unit']) if value.get('unit') else '')
+                status = {'unmeasured': '未测定', 'not_applicable': '不适用'}.get(value.get('status'))
+                actual = status or _display_actual_value(value, label)
                 rendered.append(f'{label}｜{actual}')
             line = f'- {definition["title"]} / {step["title"]}；样品 [[{sample}]]；' + '；'.join(rendered)
             operation = dict(op)
@@ -339,9 +374,9 @@ def actual_lines(draft, state):
         value = item.get('value')
         if not label or not raw or raw not in draft['raw_input'] or value is None or '\n' in label:
             raise C.SkillError('单项实际值缺少标签、原话或已确认值')
-        if not _check_relative_time(item, draft['raw_input'], label):
+        if _time_pending(item):
             pending.append(label); continue
-        display = str(value) + (' ' + str(item['unit']) if item.get('unit') else '')
+        display = _display_actual_value(item, label)
         lines.append(f'{label}｜{display}')
         if not any(x.get('action_id') == draft['action_id'] and x.get('label') == label
                    for x in state.setdefault('actual_values', [])):
@@ -397,6 +432,11 @@ def _insert(text, heading, addition):
 def _results(p, draft, state, record, eid):
     results = draft.get('results', [])
     if not isinstance(results, list): raise C.SkillError('results 须为结果数组')
+    if draft['action'] == 'final_results' and results:
+        # Explicit submissions supersede the record-wide checkbox snapshot.
+        for key, task in list(state['result_tasks'].items()):
+            if task.get('source') == 'checkbox':
+                state.setdefault('result_history', []).append(state['result_tasks'].pop(key))
     seen = set()
     for item in results:
         key = C.safe_id(item['id'])
@@ -430,7 +470,9 @@ def _results(p, draft, state, record, eid):
         scope = draft.get('result_scope') or list(state['result_tasks'])
         if set(state['result_tasks']) - set(scope): raise C.SkillError('已有请求结果尚在范围外，需先明确处理，不能静默丢弃')
         complete = bool(scope) and all(state['result_tasks'].get(k, {}).get('status') == 'completed' for k in scope)
-        state['execution'] = {'status': 'ended' if complete else 'collecting_results', 'request_id': draft['action_id'], 'scope': scope}
+        prior = state.get('archive_request')
+        if prior:
+            state.setdefault('archive_history', []).append(prior)
         state['archive_request'] = {'status': 'pending', 'request_id': draft['action_id'], 'scope': scope,
                                     'reason': None if complete else '结果范围或必要信息待补'}
     return record
@@ -444,12 +486,26 @@ def preview(p, draft):
     preparation_deliveries = Delivery.session_receipts(draft.get('preparation_deliveries', []), C.now_cn())
     if preparation_deliveries and draft.get('experiment'):
         raise C.SkillError('会话准备提醒凭据仅随本实验首次保存关联')
+    input_draft = draft
+    draft = copy.deepcopy(draft)
+    for item in draft.get('actual_values', []):
+        if isinstance(item, dict):
+            _prepare_relative_time(item, draft['raw_input'], item.get('label', '单项实际值'))
+    for operation in draft.get('operations', []):
+        supplied = operation.get('values', {})
+        if isinstance(supplied, dict):
+            for field, item in supplied.items():
+                if isinstance(item, dict):
+                    _prepare_relative_time(item, draft['raw_input'], field)
     for conflict in draft.get('conflicts', []):
         if conflict.get('resolved') is True and not str(conflict.get('value', '')).strip():
             raise C.SkillError('冲突标记为已解决时须给出经确认的实际值')
     eid = draft.get('experiment') or 'pending-experiment'
     state = W.peek_state(p, eid) if draft.get('experiment') else fresh(eid)
     state_before = copy.deepcopy(state)
+    if draft.get('agenda_id'):
+        import desk_calendar
+        desk_calendar.check_plan(p,draft)
     for conflict in draft.get('conflicts', []):
         if conflict.get('resolved') is True:
             state.setdefault('input_resolutions', []).append(dict(conflict, action_id=draft['action_id']))
@@ -469,6 +525,16 @@ def preview(p, draft):
     text = old_record.read_text(encoding='utf-8') if not is_new else R.render(
         eid, actual_date=actual_date, project=p.root.name, purpose=draft.get('purpose'), template=template)
     old_layout = not is_new and R.has_standalone_calculations(text)
+    if 'edited_record' in draft:
+        if not is_new and C.sha256_file(old_record) != draft.get('base_hash'):
+            raise C.SkillError('记录已更新，请重新合并')
+        text = draft['edited_record']
+        if not isinstance(text, str) or not text.strip() or eid not in text:
+            raise C.SkillError('记录缺少实验编号或正文')
+        if not is_new and not R.is_canonical(old_record.read_text(encoding='utf-8')) and R.is_canonical(text):
+            raise C.SkillError('请先通过原工作流预览并确认旧布局迁移')
+        if not all(h in text for h in ('## 目的','## 实验方案','## 结果','## 附件')):
+            raise C.SkillError('记录缺少必要章节')
     if template and not state_before.get('template_snapshot') and not is_new:
         text = _insert(text, '## 实验方案', f'参考模板：{template["name"]}；版本：{template["version"]}；来源：{template["source"]}')
     if draft.get('actual_date') and state_before.get('actual_date') != actual_date:
@@ -532,35 +598,46 @@ def preview(p, draft):
     if draft['action'] == 'pause' or state['followups']:
         refresh_followups(state, eid, template, draft.get('entry'))
     text = _results(p, draft, state, text, eid)
+    if 'edited_record' in draft and not is_new:
+        old_text = old_record.read_text(encoding='utf-8')
+        if W.result_section(old_text) != W.result_section(draft['edited_record']):
+            for task_id in draft.get('affects_results', []):
+                if task_id in state['result_tasks'] and task_id not in {r['id'] for r in draft.get('results', [])}:
+                    W.invalidate_results(state, [task_id])
     if 'important' in draft:
         if not isinstance(draft['important'], bool): raise C.SkillError('important 须为布尔值')
         state['important'] = draft['important']
     elif old_record.is_file(): state['important'] = W.metadata.importance(old_record.read_text(encoding='utf-8'))
-    status, at = W.properties(state)
+    status, at = W.document_properties(state, old_record.read_text(encoding='utf-8')
+                                       if old_record.is_file() else None, draft.get('completed'))
     text = W.metadata.render(text, status, at, previous=old_record.read_text(encoding='utf-8') if old_record.is_file() else None,
                              important=state.get('important'))
-    if is_new or R.is_canonical(old_record.read_text(encoding='utf-8')):
-        R.validate(text, eid, allow_standalone=old_layout and not is_new)
+    previous=old_record.read_text(encoding='utf-8') if not is_new else None
+    if is_new or R.is_canonical(previous):
+        R.validate(text, eid, allow_standalone=old_layout and not is_new,previous=previous)
         state['record_format'] = 'canonical'
-    if '{{' in text or re.search(r'\bTODO\b', text, re.I): raise C.SkillError('正式记录不能包含模板占位符或 TODO')
+    if R.unresolved(text,previous): raise C.SkillError('正式记录不能包含模板占位符或 TODO')
     if draft['action'] == 'correct' and not draft.get('reason'): raise C.SkillError('更正缺少依据')
     if W.result_section(text) != (W.result_section(old_record.read_text(encoding='utf-8')) if old_record.is_file() else ''):
         affected = draft.get('affects_results')
-        old_tasks = set(state_before['result_tasks']) - {r['id'] for r in draft.get('results', [])}
+        old_tasks = (set(state_before['result_tasks']) & set(state['result_tasks'])) - {r['id'] for r in draft.get('results', [])}
         if old_tasks and affected is None: raise C.SkillError('结果章节变动须明确 affects_results（无影响时显式 []）')
-        for task_id in affected or []: W.invalidate_results(state, [task_id])
+        for task_id in affected or []:
+            if task_id in old_tasks: W.invalidate_results(state, [task_id])
     inventory_plan = None
     if draft.get('inventory_items'):
         inventory_plan = I.preview_plan(p, eid, draft['inventory_items'], require_experiment=bool(draft.get('experiment')))
     # Bind the complete current state, record, sample snapshots, template content and action.
-    token = digest({'draft': draft, 'state': state_before, 'record': C.sha256_file(old_record) if old_record.is_file() else None,
+    token = digest({'draft': input_draft, 'state': state_before, 'record': C.sha256_file(old_record) if old_record.is_file() else None,
                     'samples': sample_hashes, 'template': (template or {}).get('sha256'),
                     'record_layout': (template or {}).get('record_layout_sha256'),
+                    'record_ref': (template or {}).get('record_ref'),
                     'inventory': inventory_plan['hash'] if inventory_plan else None,
                     'skill': (computed['package'] or {}).get('sha256'), 'calculations': state['calculations']})
     stage_prompts = prompts(state, template, sample_data) if template and template['format'] == 'staged' else []
     questions = question_plan(stage_prompts, draft.get('conflicts', []), draft.get('actual_values', []), draft.get('operations', []))
     return {'preview_hash': token, 'record': text, 'state': state, 'template': template,
+            'completion_conflict': state['document_flags']['conflict'],
             'skill': computed['resolution'], 'skill_upgrade': computed['upgrade'], 'template_upgrade': template_upgrade,
             'calculations': list(state['calculations'].values()), '_skill_package': computed['package'],
             '_preparation_deliveries': preparation_deliveries,
@@ -570,7 +647,7 @@ def preview(p, draft):
             'remaining': list(state['followups'].values())}
 
 
-def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
+def save(p, draft, preview_hash, confirmed_by, inventory_hash=None, *, planning_writes=None):
     if not confirmed_by or not confirmed_by.strip(): raise C.SkillError('保存须记录明确确认来源')
     action_id = draft.get('action_id', '')
     path = receipt_path(p, action_id)
@@ -580,8 +657,7 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
         if receipt['draft_hash'] != digest(draft): raise C.SkillError('同动作标识不能重解释为其他操作')
         return continue_action(p, receipt)
     prepared = preview(p, draft)
-    pending_operation_times = any(isinstance(value, dict) and value.get('time_evidence') and
-                                  value['time_evidence'].get('confirmed') is not True
+    pending_operation_times = any(isinstance(value, dict) and _time_pending(value)
                                   for op in draft.get('operations', []) for value in op.get('values', {}).values())
     if any(item.get('resolved') is not True for item in draft.get('conflicts', [])) or prepared['pending_times'] or pending_operation_times:
         raise C.SkillError('阻断性冲突或相对时间尚未确认，不能保存为事实')
@@ -590,13 +666,19 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
         raise C.SkillError('库存确认与已展示清单不符')
     eid = draft.get('experiment') or A.allocate_experiment(p, reservation_key=action_id)
     state = prepared['state']; state['experiment'] = eid
+    for attachment in draft.get('desktop_files',[]):
+        state.setdefault('desktop_attachment_ids',[]).append(C.safe_id(attachment['id']))
     state['template_snapshot'] = T.freeze(p, eid, prepared['template'])
     skill_writes = {}
     if prepared['_skill_package']:
         state['skill_snapshot'], skill_writes = E.snapshot_writes(p, eid, prepared['_skill_package'])
-    text = prepared['record'].replace('pending-experiment', eid)
+    text = prepared['record']
+    if not draft.get('experiment'):
+        text = text.replace('pending-experiment', eid)
     if state.get('record_format') == 'canonical':
-        R.validate(text, eid, allow_standalone=R.has_standalone_calculations(text))
+        current=p.experiment_dir(eid)/C.RECORD_NAME
+        R.validate(text, eid, allow_standalone=R.has_standalone_calculations(text),
+                   previous=current.read_text(encoding='utf-8') if current.is_file() else None)
     # New follow-up identity must use the allocated experiment id, not preview placeholder.
     if not draft.get('experiment'):
         state['followups'] = {}
@@ -610,14 +692,24 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
     registry[request_id] = source_entry
     if not any(x['request_id'] == request_id for x in state['inputs']):
         state['inputs'].append({'request_id': request_id, 'path': W.stored_path(p, raw_path), 'sha256': source_entry['sha256']})
-    state['record_round'] += 1
+    # A metadata-only editor save does not start a new inventory review.
+    flags = state['document_flags']
+    only_choice = (draft.get('experiment') and 'completed' in draft and draft['action'] == 'confirm'
+                   and not any(draft.get(k) for k in ('inventory_items', 'inventory_review', 'operations',
+                               'desktop_files', 'results', 'calculations', 'calculation_links'))
+                   and text == W.metadata.render(
+                       (p.experiment_dir(eid) / C.RECORD_NAME).read_text(encoding='utf-8'),
+                       'completed' if flags['last'] else 'in_progress', flags['at'],
+                       important=state.get('important')))
+    if not only_choice:
+        state['record_round'] += 1
     if draft.get('inventory_items'):
         state['inventory'] = 'required'
         plan_path = I.plan_path(p, eid)
         state['inventory_previous_plan'] = C.sha256_file(plan_path) if plan_path.exists() else None
     elif (draft.get('inventory_review') or {}).get('mode') == 'none' and draft['inventory_review'].get('reason'):
         state.update(inventory='none', inventory_reason=draft['inventory_review']['reason'], inventory_review_round=state['record_round'])
-    elif not ((draft.get('calculations') or draft.get('calculation_links')) and
+    elif not only_choice and not ((draft.get('calculations') or draft.get('calculation_links')) and
               draft['action'] != 'final_results' and
               not any(draft.get(key) for key in ('operations', 'method_operations', 'method_text',
                                                 'actual_values', 'results', 'inventory_review'))):
@@ -636,7 +728,13 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
     writes = H.prepare(p, eid, state, target.read_text(encoding='utf-8') if target.exists() else None,
                        text, action_id, draft.get('reason') or (draft.get('skill_upgrade') or {}).get('reason') or draft['raw_input'])
     writes.update(skill_writes)
+    if draft.get('agenda_id'):
+        import desk_calendar
+        agenda = desk_calendar.check_plan(p,draft)
+        import desk_steps
+        writes.update(desk_steps.bind_plan(p,agenda,draft['agenda_id'],eid))
     writes.update(Delivery.first_save_writes(p, eid, prepared['_preparation_deliveries']))
+    W.finish_choice(state)
     writes.update({raw_path: draft['raw_input'], target: text, W.state_path(p, eid): C.json_text(state),
                    registry_path: C.json_text(registry), path: C.json_text(receipt)})
     manifest = p.experiment_dir(eid) / '归档清单.json'
@@ -646,6 +744,11 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None):
         changed_samples = sorted({op['sample'] for op in draft.get('operations', [])})
         writes[p.state / 'review-notices' / (C.sha256_text(action_id) + '.json')] = C.json_text({
             'id': action_id, 'samples': changed_samples, 'affected': lineage.affected_work(p, changed_samples), 'reason': draft['reason']})
+    if 'edited_record' in draft and (C.sha256_file(target) if target.exists() else None) != draft.get('base_hash'):
+        raise C.SkillError('提交期间文档已变化，请重新合并')
+    if planning_writes:
+        # The authorised steps and recovery receipt must survive the first record commit.
+        writes.update(planning_writes(eid, state, writes))
     W.action_transaction(p, writes, deletes=[manifest] if manifest.exists() else [])
     return continue_action(p, receipt)
 
@@ -671,7 +774,7 @@ def continue_action(p, receipt):
         path = I.plan_path(p, eid)
         plan = C._yamlish.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
         completed_events = {h.get('key'): h for _, f, _ in C.iter_samples(p) for h in f.get('history', [])}
-        all_done = all(completed_events.get(I.idempotency_key(eid, raw), {}).get('fingerprint') == I.event_fingerprint(raw)
+        all_done = all(completed_events.get(I.idempotency_key(eid, raw, p), {}).get('fingerprint') == I.event_fingerprint(raw)
                        for raw in draft['inventory_items'])
         if plan.get('status') == 'committed' and all_done:
             receipt['status'] = 'done'
@@ -680,11 +783,12 @@ def continue_action(p, receipt):
     return {'experiment': eid, 'action_id': receipt['action_id'], 'status': receipt['status'],
             'record_round': state['record_round'], 'inventory': state['inventory'],
             'plan_hash': receipt.get('plan_hash'), 'archived': state['archived'], 'execution': state['execution'],
-            'followups': list(state['followups'].values())}
+            'archive_request': state.get('archive_request'), 'followups': list(state['followups'].values())}
 
 
 def resume(p, eid):
     state = W.peek_state(p, eid)
+    ended = state['execution']['status'] == 'ended'
     template = T.frozen(p, state['template_snapshot']) if state['template_snapshot'] else None
     sample_data = {sid: C.load_sample(p, sid)[1] for sid in state['stage_progress']}
     skill = E.activate(p, state.get('experiment_type'), template, started=True, state=state)
@@ -692,7 +796,8 @@ def resume(p, eid):
             'skill': {k: v for k, v in skill.items() if k != 'package'},
             'calculations': list(state.get('calculations', {}).values()),
             'prompts': prompts(state, template, sample_data) if template and template['format'] == 'staged' else [],
-            'guidance': '依据已保存步骤和样品继续条件提示下一步；日历排期不是实际执行证据'}
+            'guidance': ('实验已完成。保留未执行步骤和待办，按明确请求补录或整理结果。' if ended else
+                         '依据已保存步骤和样品继续条件提示下一步；日历排期不是实际执行证据')}
 
 
 def main():

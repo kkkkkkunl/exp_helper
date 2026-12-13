@@ -4,9 +4,11 @@
 
 ## 首次接入
 
+普通进度报告使用[主动规划](progress-planning.md)的本地半天预览。仅提交已选变化，仅保护显式锁定日期。手工改期更新间隔，不自动上锁。旧数据无标记视为未锁定，迁移不移动日期。外部同步仍需按下文核对真实回执。
+
 安装返回 calendar.next_action 为 choose_calendar_and_connect 时：
 
-1. 询问用户选择日历服务和具体目标日历。不能因当前会话可用某服务就固定它。
+1. 首先允许选择仅本地。用户选择外部同步时才询问日历服务和具体日历，继续以下外部接入步骤。
 2. 使用宿主的插件发现或 MCP 配置能力，优先复用已有连接；缺少时安装或引导配置对应插件／MCP。需要登录、授权或宿主不支持自动安装时，明确显示实际待完成动作。
 3. 用目标服务的真实工具读取日历列表，核对目标可写及 create/read/find/update 能力，不把支持名称当作连接成功。
 4. 成功后把 provider、calendar_id、capabilities、time_zone 组成配置 JSON，调用 configure。项目只保存服务、日历和能力标识，认证留在宿主连接中。
@@ -20,11 +22,11 @@ py -3.9 -B scripts/calendar_bridge.py --project <项目根> configure --file <�
 
 ## 排期与真实工具调用
 
-每个后续阶段一条事项，正文集中列剩余步骤、待补信息、样品编号和实验记录位置，不创建待办.md。继续、再暂停或多次调用复用原 followup_id。
+每个后续阶段默认一条事项，允许拆分关键步骤并保留映射，正文集中列剩余步骤、待补信息、样品编号和实验记录位置，不创建待办.md。继续、再暂停或多次调用复用原 followup_id。
 
-1. 阶段先保存。缺排期时集中问日期、开始时间和预计时长；已有内容不重问。排期 JSON 为 date（YYYY-MM-DD）、time（HH:MM）、minutes（正数）。
-2. `prepare` 返回 needs_setup/needs_schedule/needs_review 时处理具体缺项；没有实际 dispatch 就不能写日历。返回 awaiting_receipt 时等待或补交原调用结果，不重复执行创建。
-3. 只有 `status: dispatch` 时，宿主根据 request.operation、provider、calendar_id、payload，选择对应真实工具。create 请求含带时区的 start/end；update 有意省略时间，只改托管内容，保留用户手改排期。
+1. **先保存暂停进度**，按项目时区补问所选精度的缺项。半天使用 date（YYYY-MM-DD）和 period（上午或下午）。精确时段使用 date、time（HH:MM），再提供 end（结束时间）或 minutes（正整数分钟）。仅本地可用 provider 为 local 的配置。prepare 返回 local 表示本地生效。外部服务需要具体时刻时保留本地半天，取得明确同意后才提交 convert 为 true 的精确安排。
+2. `prepare` 返回 needs_setup/needs_schedule/needs_review 时处理具体缺项；没有实际 dispatch 就不能写外部日历。返回 awaiting_receipt 时等待或补交原调用结果，不重复执行创建。
+3. 只有 `status: dispatch` 时，宿主根据 request.operation、provider、calendar_id、payload，选择对应真实工具。create 请求含带时区的 start/end；仅更新内容的 update 省略时间，保留当前排期。获授权的改期另按锁定与冲突规则核实。
 4. 将真实返回规范化为收据，调用 receipt。tool_call_id 必须来自实际工具调用，不能填写虚构成功；失败或超时也提交对应失败收据。
 5. 收据成功后再次 prepare，直到 synced 或出现明确待处理状态。未同步时不能宣称已创建或更新。
 

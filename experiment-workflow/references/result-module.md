@@ -4,7 +4,9 @@
 
 ## 明确最终结果
 
-明确提交本次最终结果时使用 [交互模块](stage-record-module.md) 的 final_results/submission_kind: final。文字、数值、表格和文件均可整理；必要内容回填且附件关联完整后视为实验结束，自动尝试归档。普通讨论和初步结果不触发，此指令不授权额外统计分析。
+勾选或取消完成只更新执行状态与时间。仅处理明确提交且已正式保存的内容，见[核对独立结果提交](archive-module.md#核对独立结果提交)。
+
+明确提交本次最终结果时使用 [交互模块](stage-record-module.md) 的 final_results/submission_kind: final。文字、数值、表格和文件均可整理；必要内容回填且附件关联完整后才标记相应整理任务完成。普通讨论和初步结果不触发，此指令不授权额外统计分析。
 
 ## 整理已有结果
 
@@ -17,7 +19,7 @@
 python scripts/workflow.py --project <项目根> organize --experiment <编号> --task <整理任务ID> --status completed --files <本实验内结果文件...> [--analysis-tasks <相关分析任务ID...>]
 ```
 
-organize 维护结果文件证据、与分析任务的关联及完成时间。所有已请求的整理任务完成才将文档 completed 设为 true；有一个待整理则 false/null。分析任务尚未完成不妨碍整理已有结果，也不阻塞归档。
+`organize` 维护结果文件证据、分析关联和整理时间。只有对应任务实际完成才更新该任务，不改变文档 `completed` 和 `completed_at`。尚未完成分析不妨碍整理已有结果或后台备份。
 
 ## 需要实际分析时
 

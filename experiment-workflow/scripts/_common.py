@@ -219,6 +219,8 @@ class StockLock(FileLock):
     def __enter__(self):
         super().__enter__()
         try:
+            if (self.project.samples / '.desk-journal.json').exists():
+                raise SkillError('共享库存事务待恢复，请先通过桌面库存恢复')
             recover_stock(self.project)
         except Exception:
             super().__exit__(None, None, None)
@@ -339,9 +341,21 @@ class Project:
 
         lib = cfg.get("sample_library") or "samples"
         self.samples = (self.kb / str(lib)).resolve()
+        self.primers = (self.kb / str(cfg.get('primer_library') or 'primers')).resolve()
+        self.antibodies = (self.kb / str(cfg.get('antibody_library') or 'antibodies')).resolve()
+        self.storage = (self.kb / str(cfg.get('storage_library') or 'storage')).resolve()
 
         self.experiments = self.root / EXP_DIR
         self.state = self.root / STATE_DIR
+
+    def source_id(self, persist=False):
+        path = self.state / 'project-id.json'
+        if path.is_file():
+            return safe_id(json.loads(path.read_text(encoding='utf-8'))['id'])
+        identity = sha256_text(os.path.normcase(str(self.root)))
+        if persist:
+            atomic_write_text(path, json_text({'id':identity}))
+        return identity
 
     # -- 校验
 

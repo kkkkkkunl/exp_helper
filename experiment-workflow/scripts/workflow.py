@@ -49,6 +49,9 @@ def peek_state(p, eid):
     if (p.state / 'workflow-transaction.json').exists():
         raise C.SkillError('本地动作待恢复，请先运行 recover')
     state = decode_state(json.loads(path.read_text(encoding='utf-8')))
+    target = p.experiment_dir(eid) / C.RECORD_NAME
+    if target.is_file():
+        observe_completion(state, target.read_text(encoding='utf-8'))
     import lineage
     lineage.notices(p, state)
     return state
@@ -140,21 +143,85 @@ def properties(state):
             max(t['completed_at'] for t in tasks) if completed else None)
 
 
+def apply_manual_end(state):
+    execution = state['execution']
+    execution.pop('before_manual_end', None)
+    execution['status'] = 'ended' if state['document_flags']['manual'] else 'open'
+
+
+def observe_completion(state, previous):
+    """Reflect external edits on reads without writing a record or changing preview hashes."""
+    flags = state.setdefault('document_flags', {})
+    if previous:
+        fields = metadata.blocks(metadata.split(previous)[0])[1]
+        if 'completed' in fields:
+            value = C._yamlish.loads(fields['completed'])['completed']
+            if type(value) is not bool:
+                raise C.SkillError('completed 必须为布尔值')
+            if value != flags.get('last') or 'manual' not in flags:
+                if 'last' in flags and value != flags['last']:
+                    flags['transition'] = value
+                    flags['previous_at'] = flags.get('at')
+                stamp = C._yamlish.loads(fields.get('completed_at', 'completed_at: null'))['completed_at']
+                flags.update(last=value, manual=value, at=stamp if value else None)
+    if 'manual' in flags:
+        flags['conflict'] = flags['manual'] != (properties(state)[0] == 'completed')
+        apply_manual_end(state)
+    return flags
+
+
+def document_properties(state, previous, choice=None):
+    """Apply the explicit choice without using it to qualify results for archiving."""
+    automatic, _ = properties(state)
+    flags = observe_completion(state, previous)
+    if choice is not None:
+        if type(choice) is not bool:
+            raise C.SkillError('completed 必须为布尔值')
+        if choice != flags.get('manual'):
+            flags.update(manual=choice, at=None)
+            flags['transition'] = choice
+    flags.setdefault('manual', False)
+    apply_manual_end(state)
+    flags['at'] = (flags.get('at') or C.ts_now()) if flags['manual'] else None
+    flags['last'] = flags['manual']
+    flags['conflict'] = flags['last'] != (automatic == 'completed')
+    return ('completed' if flags['last'] else 'in_progress'), flags['at']
+
+
+def finish_choice(state):
+    flags = state['document_flags']
+    flags.pop('transition', None)
+    flags.pop('previous_at', None)
+    request = state.get('archive_request') or {}
+    if (not flags['last'] and request.get('source') == 'checkbox'
+            and request.get('status') == 'pending'):
+        state.setdefault('archive_history', []).append(dict(request, status='cancelled'))
+        state['archive_request'] = None
+
+
 def sync_record_properties(p, eid, state):
     target = p.experiment_dir(eid) / C.RECORD_NAME
     record = state.get('record')
     if not record or not target.is_file(): return {}
     before = C.sha256_file(target)
     text = target.read_text(encoding='utf-8')
-    status, at = properties(state)
+    status, at = document_properties(state, text, state.pop('_completion_choice', None))
     updated = metadata.render(text, status, at, important=state.get('important'))
     writes = H.prepare(p, eid, state, text, updated, 'properties-' + uuid.uuid4().hex,
-                       '授权工作流动作同步结果完成或重要性属性')
+                       '授权工作流动作同步执行状态或重要性属性')
     if updated != text: writes[target] = updated
-    if before == record.get('sha256'):
+    flags = state['document_flags']
+    # Accept an external toggle only when reversing the metadata reproduces the saved hash.
+    only_flag = 'transition' in flags and C.sha256_text(metadata.render(
+        text, 'in_progress' if flags['transition'] else 'completed', flags.get('previous_at')
+    )) == record.get('sha256')
+    if before == record.get('sha256') or only_flag:
         record['sha256'] = C.sha256_text(updated)
+        if only_flag:
+            record['stale'] = False
     else:
         record['stale'] = True  # never adopt unrelated manual edits as a generated baseline
+    finish_choice(state)
     return writes
 
 
@@ -200,13 +267,15 @@ def read_state(p, eid):
     target = p.experiment_dir(eid) / C.RECORD_NAME
     record = state.get('record')
     if record and target.is_file():
-        chosen = metadata.importance(target.read_text(encoding='utf-8'))
+        text = target.read_text(encoding='utf-8')
+        observe_completion(state, text)
+        chosen = metadata.importance(text)
         if state.get('important') != chosen:
             state['important'] = chosen; dirty = True
         if not state.get('actual_date'):
-            actual = actual_date_from_record(target.read_text(encoding='utf-8'))
+            actual = actual_date_from_record(text)
             if actual: state['actual_date'] = actual; dirty = True
-        section_hash = C.sha256_text(result_section(target.read_text(encoding='utf-8')))
+        section_hash = C.sha256_text(result_section(text))
         if record.get('results_hash') and section_hash != record['results_hash']:
             if len(state['result_tasks']) == 1:
                 invalidate_results(state, list(state['result_tasks']))
@@ -226,10 +295,17 @@ def read_state(p, eid):
             task.update(status='pending', completed_at=None)
             dirty = True
         evidence = task.get('text_evidence')
-        if task['status'] == 'completed' and evidence:
+        if evidence and (task['status'] == 'completed' or task.get('awaiting_original')):
             current = result_section(target.read_text(encoding='utf-8')) if target.is_file() else ''
             source = next((i for i in state['inputs'] if i['request_id'] == evidence['request_id']), None)
-            if (evidence['text'] not in current or not source or changed(p, source)):
+            if task.get('awaiting_original'):
+                if (current == evidence['text'] and source and not changed(p,source)
+                        and source['sha256'] == evidence['source_sha256']):
+                    task.update(status='completed', completed_at=task.pop('awaiting_original'))
+                    dirty = True
+            elif evidence['text'] not in current or not source or changed(p, source):
+                if task.get('source') == 'checkbox' and current == evidence['text']:
+                    task['awaiting_original'] = task['completed_at']
                 task.update(status='pending', completed_at=None)
                 dirty = True
     if state.get('archived'):
@@ -294,15 +370,15 @@ def write_record(p, eid, source, approve_current_hash=None, affects_results=None
     text = text_override if text_override is not None else Path(source).read_text(encoding='utf-8')
     for heading in ('## 目的', '## 实验方案', '## 结果', '## 附件'):
         if heading not in text: raise C.SkillError(f'记录缺少 {heading}')
-    if eid not in text or '{{' in text or re.search(r'\bTODO\b', text, re.I):
-        raise C.SkillError('编号不一致或仍有模板占位符/TODO')
     target = p.experiment_dir(eid) / C.RECORD_NAME
+    old = target.read_text(encoding='utf-8') if target.is_file() else None
+    if eid not in text or R.unresolved(text,old):
+        raise C.SkillError('编号不一致或仍有模板占位符/TODO')
     previous = state.get('record') or {}
     if target.exists() and C.sha256_file(target) != previous.get('sha256'):
         current = C.sha256_file(target)
         if approve_current_hash != current:
             raise C.SkillError(f'记录有人工修改；展示合并结果并确认后传 --approve-current-hash {current}')
-    old = target.read_text(encoding='utf-8') if target.is_file() else None
     old_canonical = bool(old and (state.get('record_format') == 'canonical' or R.is_canonical(old)))
     if old and not old_canonical and R.is_canonical(text) and not migrate:
         raise C.SkillError('旧格式记录需先预览并明确迁移，不自动重排')
@@ -315,10 +391,10 @@ def write_record(p, eid, source, approve_current_hash=None, affects_results=None
         if len(state['result_tasks']) > 1:
             raise C.SkillError('结果章节变化但无法确定任务范围；核对后传 --affects-results <受影响任务ID>，不重置全部任务')
         invalidate_results(state, list(state['result_tasks']))
-    status, at = properties(state)
+    status, at = document_properties(state, old)
     text = metadata.render(text, status, at, previous=old, important=state.get('important'))
     if old is None or old_canonical or migrate:
-        R.validate(text, eid, allow_standalone=bool(old and not migrate and R.has_standalone_calculations(old)))
+        R.validate(text, eid, allow_standalone=bool(old and not migrate and R.has_standalone_calculations(old)),previous=old)
         state['record_format'] = 'canonical'
     if migrate:
         state['migration_preview_hash'] = migration_preview_hash
@@ -333,6 +409,7 @@ def write_record(p, eid, source, approve_current_hash=None, affects_results=None
         state.update(inventory='review_pending', inventory_reason=None)
     state.update(updated=C.ts_now(), archived=False, archived_at=None)
     writes[target] = text
+    finish_choice(state)
     writes[state_path(p, eid)] = C.json_text(state)
     manifest = p.experiment_dir(eid) / '归档清单.json'
     if manifest.is_file():
@@ -398,21 +475,56 @@ def organize(p, eid, task_id, status, files=(), analysis_tasks=(), text_evidence
     return state
 
 
+def authorized_archive(state):
+    request = state.get('archive_request') or {}
+    scope = request.get('scope')
+    if (request.get('status') != 'pending' or not request.get('request_id')
+            or not isinstance(scope, list) or not scope
+            or not all(isinstance(key, str) for key in scope)
+            or set(scope) != set(state['result_tasks']) or properties(state)[0] != 'completed'):
+        return False
+    if request.get('source') == 'checkbox':
+        return (state.get('document_flags', {}).get('manual') is True
+                and bool(request.get('record_sha256'))
+                and request['record_sha256'] == (state.get('record') or {}).get('sha256'))
+    return True
+
+
 def maybe_archive(p, eid):
     state = read_state(p, eid)
+    flags = state.get('document_flags', {})
+    pending = state.get('archive_request') or {}
+    if 'transition' in flags or (pending.get('source') == 'checkbox' and
+            pending.get('status') == 'pending' and flags.get('manual') is False):
+        save_state(p,eid,state)
     request = state.get('archive_request')
-    if not request or properties(state)[0] != 'completed': return state
-    if state.get('archived') and request.get('status') == 'done': return state
+    if not authorized_archive(state): return state
     try:
         finalize(p, eid)
     except C.SkillError as exc:
         state = read_state(p, eid)
-        state['archive_request'].update(status='pending', reason=str(exc))
-        save_state(p, eid, state, invalidate_archive=False)
+        if state.get('archive_request') == request and request.get('reason') != str(exc):
+            state['archive_request'].update(status='pending', reason=str(exc))
+            C.atomic_write_text(state_path(p,eid), C.json_text(state))
     else:
         state = read_state(p, eid)
-        state['archive_request'].update(status='done', reason=None)
-        C.atomic_write_text(state_path(p, eid), C.json_text(state))
+    return state
+
+
+def set_completed(p, eid, value):
+    if type(value) is not bool:
+        raise C.SkillError('completed 必须为布尔值')
+    state = peek_state(p, eid)
+    text = (p.experiment_dir(eid) / C.RECORD_NAME).read_text(encoding='utf-8')
+    state['important'] = metadata.importance(text)
+    flags = state.get('document_flags', {})
+    if flags.get('manual') is value and 'transition' not in flags:
+        pending = state.get('archive_request') or {}
+        if not value and pending.get('source') == 'checkbox' and pending.get('status') == 'pending':
+            save_state(p,eid,state)
+        return state
+    state['_completion_choice'] = value
+    save_state(p, eid, state)
     return state
 
 
@@ -426,7 +538,8 @@ def set_important(p, eid, value):
 
 def list_experiments(p):
     states = [read_state(p, f.parent.parent.name) for f in p.experiments.glob('*/.experiment-workflow/workflow.json')]
-    return sorted(states, key=lambda s: (bool(s.get('actual_date')), s.get('actual_date') or '', s['experiment']), reverse=True)
+    return sorted(states, key=lambda s: (s['execution']['status'] != 'ended',
+                  s.get('updated') or '', s['experiment']), reverse=True)
 
 
 def review_inventory(p, eid, mode, reason=None):
@@ -457,6 +570,13 @@ def _finalize(p, eid):
         problems = []
         record = state.get('record')
         if not record or record.get('stale'): problems.append('先完成本轮记录写入')
+        if state.get('desktop_attachment_ids'):
+            import desk_files
+            items = desk_files.D.read(desk_files.index(p,eid),{})
+            for key in state['desktop_attachment_ids']:
+                item = items.get(key)
+                if not item or item['status']!='done' or not desk_files.verified(desk_files.file_path(p,eid,item),item):
+                    problems.append('附件待核对 '+key)
         if state['inventory'] == 'required':
             from inventory import plan_path
             path = plan_path(p, eid)
@@ -464,6 +584,9 @@ def _finalize(p, eid):
             if plan.get('status') != 'committed': problems.append('库存尚未提交')
             elif C.sha256_file(path) == state.get('inventory_previous_plan'):
                 problems.append('当前仍是上一轮库存计划，请生成本轮计划')
+        elif state['inventory']=='shared':
+            import desk_stock
+            desk_stock.verify_review(p,state)
         elif state['inventory'] != 'none': problems.append('记录完成后需自动执行本轮库存核查')
         # Analysis problems remain internal and do not prevent archiving available material.
         for entry in list(state['inputs']) + ([record] if record else []):
@@ -474,9 +597,11 @@ def _finalize(p, eid):
                     'files': snapshot_files(archive_files(p.experiment_dir(eid), p, state), p),
                     'analysis': state['analysis'], 'result_tasks': state['result_tasks'],
                     'inventory': state['inventory'], 'issues': state['issues']}
-        C.atomic_write_text(p.experiment_dir(eid) / '归档清单.json', C.json_text(manifest))
         state.update(archived=True, archived_at=at)
-        C.atomic_write_text(state_path(p, eid), C.json_text(state))
+        if authorized_archive(state):
+            state['archive_request'].update(status='done', reason=None)
+        action_transaction(p, {p.experiment_dir(eid) / '归档清单.json': C.json_text(manifest),
+                               state_path(p, eid): C.json_text(state)})
         return manifest
 
 
@@ -563,7 +688,9 @@ def main():
                     raise C.SkillError('issues 须为字符串数组')
                 state['issues'] = issues; save_state(p, args.experiment, state); result = state
             if getattr(args, 'experiment', None) and args.cmd not in ('start', 'finalize'):
-                maybe_archive(p, args.experiment)
+                current = maybe_archive(p, args.experiment)
+                if args.cmd in ('status', 'inventory', 'organize', 'important'):
+                    result = current
             C.ok(result=result)
     except (C.SkillError, OSError, ValueError, TypeError, KeyError) as exc:
         C.die(str(exc), code='workflow_error')

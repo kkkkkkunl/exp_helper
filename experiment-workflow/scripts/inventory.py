@@ -17,6 +17,7 @@ import _common as C
 
 PLAN_NAME = "库存变更清单.md"
 NEGATIVE_TYPES = {"consume", "deplete", "discard", "aliquot_out", "mixed_out"}
+REMOVED_STATUSES = {"discarded", "invalid", "disposed", "removed"}
 
 
 def _round(value: float) -> float:
@@ -30,11 +31,11 @@ def load_items(path: str) -> list[dict]:
     return data
 
 
-def idempotency_key(exp, item):
+def idempotency_key(exp, item, project=None):
     event = item.get("event_id")
     if not isinstance(event, str) or not event.strip():
         raise C.SkillError("每项必须有 event_id；真实新操作用新 ID，重试沿用原 ID")
-    return C.sha256_text(C.json_text([exp, event]))
+    return C.sha256_text(C.json_text(([project.source_id()] if project else [])+[exp, event]))
 
 
 def event_fingerprint(raw):
@@ -68,7 +69,7 @@ def normalize(project: C.Project, exp_id: str, raw: dict, projection: dict) -> t
         raise C.SkillError(f"未知变更类型 {kind!r}，允许：{'、'.join(C.TYPE_SIGN)}")
 
     _, front, _ = C.load_sample(project, sample_id)
-    event_key = idempotency_key(exp_id, raw)
+    event_key = idempotency_key(exp_id, raw, project)
 
     # 批内投影优先：同一份清单里先入库、后取用是正常写法
     proj = projection.get(sample_id) or {}
@@ -115,7 +116,9 @@ def normalize(project: C.Project, exp_id: str, raw: dict, projection: dict) -> t
 
     if kind == 'adjust':
         new_unit, new_location = unit, raw.get('location') or location
-        new_status = status if 'quantity' not in raw else 'in_stock' if after > 0 else 'depleted'
+        new_status = status
+        if 'quantity' in raw and status not in REMOVED_STATUSES:
+            new_status = 'in_stock' if after > 0 else 'depleted'
     elif kind in ("create", "aliquot_in", "mixed_in") and current is None:
         if current is not None:
             raise C.SkillError(
@@ -136,7 +139,7 @@ def normalize(project: C.Project, exp_id: str, raw: dict, projection: dict) -> t
     else:
         if kind == "create":
             raise C.SkillError("已有起始量，不能再次 create")
-        if status == "discarded":
+        if status in REMOVED_STATUSES:
             raise C.SkillError("废弃样品不能直接恢复或取用，需单独核查")
         if current is None:
             raise C.SkillError(
@@ -277,19 +280,31 @@ def build_plan(project, exp_id, items, expected_snapshots=None):
 
 def preview_plan(project, exp_id, items, require_experiment=True):
     """Pure calculation. A pending transaction must be recovered by an explicit action first."""
-    if (project.samples / '.transaction.json').exists(): raise C.SkillError('库存事务待恢复')
+    if any((project.samples / name).exists() for name in ('.transaction.json','.desk-journal.json')):
+        raise C.SkillError('库存事务待恢复')
     exp_dir = project.experiment_dir(exp_id)
     if require_experiment and not exp_dir.is_dir():
         raise C.SkillError(f"实验目录不存在：{exp_dir}")
     if not isinstance(items, list) or not items or not all(isinstance(i, dict) for i in items):
         raise C.SkillError("items 必须是非空对象数组")
-    keys = [idempotency_key(exp_id, i) for i in items]
+    keys = [idempotency_key(exp_id, i, project) for i in items]
     if len(keys) != len(set(keys)):
         raise C.SkillError("一批内 event_id 不可重复；两次真实取用使用不同 ID")
     history = {str(h.get("key")): h for _, f, _ in C.iter_samples(project)
                for h in f.get("history", [])}
     projection, normalized, snapshots, pending = {}, [], {}, []
     for raw, key in zip(items, keys):
+        legacy = idempotency_key(exp_id, raw)
+        if legacy in history and key not in history:
+            original = history[legacy]
+            proof = project.experiment_dir(exp_id) / C.STATE_DIR / 'commits' / (C.safe_id(original['plan_hash'])+'.json')
+            if not proof.is_file():
+                raise C.SkillError('旧事件归属未确认，须核对原项目回执')
+            receipt = json.loads(proof.read_text(encoding='utf-8'))
+            if (plan_digest(receipt)!=original['plan_hash'] or receipt['experiment']!=exp_id or
+                    not any(i['key']==legacy and i['fingerprint']==original['fingerprint'] for i in receipt['items'])):
+                raise C.SkillError('旧事件与回执不一致')
+            key = legacy
         if key in history:
             if history[key].get("fingerprint") != event_fingerprint(raw):
                 raise C.SkillError("event_id 已存在但内容变更，拒绝重新解释历史事件")
@@ -363,6 +378,7 @@ def commit(project, exp_id, plan_hash=None, confirmed_by=None):
         if C.sha256_file(project.sample_path(sid)) != digest:
             raise C.SkillError(f"{sid} 在清单生成后发生变化，请重新 plan 并确认")
     fronts, committed = {}, []
+    source = project.source_id(persist=True)
     for item in plan["items"]:
         sid = item["sample"]
         if sid not in fronts:
@@ -370,13 +386,15 @@ def commit(project, exp_id, plan_hash=None, confirmed_by=None):
         front = fronts[sid]
         front.update(quantity=item["after"], unit=item["unit"],
                      location=item["location"], status=item["status"])
+        if item['type']=='transfer':
+            front.pop('slot',None)
         if item.get("sources") is not None:
             front["sources"] = item["sources"]
         if 'concentrations' in item: front['concentrations'] = item['concentrations']
         if 'metadata' in item: front.update(item['metadata'])
         front.setdefault("history", []).append({
             **{k: item.get(k) for k in ("event_id", "key", "fingerprint", "type", "delta", "unit", "note", 'operation', 'correction_of', 'basis', 'concentrations', 'metadata', 'metadata_before')},
-            "at": C.ts_now(), "experiment": exp_id,
+            "at": C.ts_now(), "experiment": exp_id, "project": source,
             "plan_hash": plan_hash, "confirmed_by": confirmed_by})
         if exp_id not in front.setdefault("experiments", []):
             front["experiments"].append(exp_id)
@@ -401,11 +419,10 @@ def commit(project, exp_id, plan_hash=None, confirmed_by=None):
 @C.locked_stock
 
 def list_stock(project: C.Project) -> dict:
+    import desk_stock as stock
     rows = []
     for path, front, _ in C.iter_samples(project):
-        if str(front.get("status")) != "in_stock":
-            continue
-        if front.get("quantity") in (None, 0):
+        if not stock.available(front):
             continue
         concs = []
         for c in front.get("concentrations") or []:
@@ -415,6 +432,7 @@ def list_stock(project: C.Project) -> dict:
         rows.append(
             {
                 "id": front.get("id"),
+                "name": stock.display_name(front),
                 "treatment": front.get("treatment"),
                 "location": front.get("location"),
                 "quantity": front.get("quantity"),
@@ -461,7 +479,15 @@ def main() -> None:
                 message="清单已生成，必须等用户确认后再 commit",
             )
         elif args.cmd == "commit":
-            C.ok(**commit(project, args.experiment, args.plan_hash, args.confirmed_by))
+            result = commit(project, args.experiment, args.plan_hash, args.confirmed_by)
+            # The stock lock must be released before taking the workflow lock.
+            import workflow as W
+            if W.state_path(project,args.experiment).is_file():
+                with C.FileLock(project.state / 'workflow.lock'):
+                    if W.peek_state(project,args.experiment).get('archive_request'):
+                        current = W.maybe_archive(project,args.experiment)
+                        result.update(archived=current['archived'], archive_request=current['archive_request'])
+            C.ok(**result)
         elif args.cmd == "list":
             C.ok(**list_stock(project))
         else:

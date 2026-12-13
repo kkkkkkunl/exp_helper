@@ -6,6 +6,9 @@ calendar:
 project: 未命名课题
 knowledge_base: .
 sample_library: samples
+primer_library: primers
+antibody_library: antibodies
+storage_library: storage
 ppt_template: null
 method_templates: []
 # 阶段模板条目增加 format: staged；普通模板为 plain 或省略。

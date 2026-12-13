@@ -24,7 +24,12 @@ def _relocate(text, source, destination, p):
         if not path.is_relative_to(p.root):
             raise C.SkillError('历史附件引用超出项目，需先明确可迁移引用')
         if not path.is_file():
-            raise C.SkillError(f'历史附件引用不可定位：{plain}')
+            name=unquote(parts.path)
+            candidates={(base/name).resolve() for base in (p.root,source.parent/C.ATTACH_DIR,
+                        p.root/'90_Attachments'/source.stem) if (base/name).is_file()}
+            if len(candidates)!=1 or not next(iter(candidates)).is_relative_to(p.root):
+                raise C.SkillError(f'历史附件引用不可定位：{plain}')
+            path=candidates.pop()
         relative = Path(os.path.relpath(path, destination.parent)).as_posix()
         replacement = quote(relative, safe='/._-~')
         if parts.query: replacement += '?' + parts.query
@@ -56,7 +61,7 @@ def _relocate(text, source, destination, p):
                 name, sep, label = m[2].partition('|')
                 if '/' not in name and not Path(name.split('#')[0]).suffix:
                     return m[0]
-                converted = target(name)
+                converted = target(name.removesuffix('\\'))
                 caption = label if sep else name
                 return m[1] + '[' + caption + '](' + converted + ')'
             chunks[i] = re.sub(r'(!?)\[\[([^\]]+)\]\]', wiki, chunk)

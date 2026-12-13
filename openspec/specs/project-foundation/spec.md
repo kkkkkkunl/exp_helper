@@ -25,11 +25,15 @@
 - **THEN** 系统报告需要维护索引，不把目标视为已经可用
 
 ### Requirement: Progressive routing and scoped validation
-系统 SHALL 按用户意图和已确定实验加载相关说明，并仅校验当前任务范围；仅提供过程或原始数据 SHALL 不自动执行结果分析。实验确定后加载技能与执行其全部功能 SHALL 分开。每次明确保存记录后 SHALL 核查本轮库存，无变化时记录依据。
+系统 SHALL 按用户意图和已确定实验加载相关说明，并仅校验当前任务范围；仅提供过程或原始数据 SHALL 不自动执行结果分析。实验确定后加载技能与执行其全部功能 SHALL 分开。每次明确保存记录内容后 SHALL 独立核查本轮库存，无变化时记录依据。库存核查不阻塞实验完成，记账仍需独立授权。仅切换完成状态不视为保存新的消耗事实。
 
 #### Scenario: Record without analysis dependencies
 - **WHEN** 用户只记录过程且分析技能缺失
 - **THEN** 系统仍能完成记录与相关库存核查，不因无关分析依赖阻塞
+
+#### Scenario: 仅更改执行状态
+- **WHEN** 当前库存清单待确认，用户在任一入口勾选或取消完成
+- **THEN** 保存新的执行状态及相应时间，库存清单和流水保持原样，不触发结果提交
 
 ### Requirement: Discoverable exp entry delegates to the main workflow skill
 系统 SHALL 提供名为 `exp` 的薄入口，保留名为 `experiment-workflow` 的完整主技能及其路由职责。入口 SHALL 读取同级主技能并传递用户意图，后续相对引用以主技能目录为基准，不复制主规则。入口识别 SHALL 不构成保存、库存或日历授权，子技能仍按既有实验确定条件加载。
@@ -112,3 +116,19 @@
 #### Scenario: Preserve historical verification evidence
 - **WHEN** 现有测试路径迁移到 test/ 并完成本次验证
 - **THEN** 历史报告保留原路径与结果，新验证证据记载迁移后路径与本次结果，不用历史通过状态证明迁移成功
+
+### Requirement: Retain exp routing in the same conversation
+
+首次成功调用 `$exp` 后，系统 SHALL 在同一对话将后续实验消息默认路由到实验主工作流，并沿用可取得的当前实验上下文。明确选择其他技能或提出无关任务时，系统 SHALL 按当轮请求处理，后续返回实验话题 SHALL 恢复默认路由。新对话 SHALL 独立判断入口。默认路由 SHALL 沿用实验级技能激活条件和现有保存授权。
+
+#### Scenario: Continue by reporting a short experiment update
+- **WHEN** 用户已通过 `$exp` 进入工作流，随后只补充当前实验的一个实际数值
+- **THEN** 系统按当前实验收集该值，按现有规则保持会话草稿
+
+#### Scenario: Temporarily switch tasks and return to the experiment
+- **WHEN** 用户明确选择其他技能或提出无关任务，随后恢复实验话题
+- **THEN** 系统先处理当轮明确任务，之后续用本对话的实验工作流
+
+#### Scenario: Start a new conversation
+- **WHEN** 用户在新对话提交无关任务，而在前一对话曾调用 `$exp`
+- **THEN** 新对话根据本轮请求独立路由

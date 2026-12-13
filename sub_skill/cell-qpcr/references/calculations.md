@@ -18,4 +18,6 @@ RNA体积=质量/浓度；水=总体积−RNA−gDNA−RT。RNA当量=原始RNA�
 
 单孔公共底液=Premix+补水+ROX。mix3 每组分×实际孔数×k3；mix2 底液/模板×块实际孔数×k2；mix1 各组分×同组成实际孔数×k1。供液余额按实际下游需求扣除。孔数为正整数；负补水或供液不足拒绝。
 
+用 `quantity_sum` 将每管 `mix3_assay` 的 `f_volume_total` 与 `r_volume_total` 相加，得到该管的 F/R 预混液取用量。按 Assay ID 分别汇总各管的 F、R 体积，得到同一预混管中两种工作液的配制量，包含该 assay 的 NTC 和 −RT。使用 `mix3_assay` 输出汇总时直接相加，k3 已计入各项体积。
+
 只有 computed 的 outputs 是通过该项约束的数值；needs_review 的 candidate_outputs 仅供解释异常，不能当执行方案。数值结果不代表计划多表、曲线或实验方法均已验证。公式来自原模板与体积守恒；实际来源见 sources.md。
