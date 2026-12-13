@@ -1,6 +1,6 @@
 # 首次安装日历引导与后续实验排期
 
-**状态**　初版见 [v4 实施报告](../v4-实施说明与验证.md)。当前按 [ADR 0013](0013-local-calendar-precision.md) 和[日历主规范](../../openspec/specs/calendar-followup/spec.md)执行。
+**状态**　初版见 [v4 实施报告](../v4-实施说明与验证.md)。当前按 ADR 0013 和[日历主规范](../../openspec/specs/calendar-followup/spec.md)执行。
 
 ## 决定
 
