@@ -1,6 +1,6 @@
 # Labfolio 实验工作台使用说明
 
-**版本范围**　当前候选版为 **1.4.0-rc.1**。参阅[本轮验证范围](../../docs/工作台规范影响矩阵.md#实施与验证证据)与[任务清单](../../openspec/changes/desktop-experiment-manager/tasks.md)。[1.3.0 验收记录](../../docs/labfolio-1.3-acceptance.md)仅说明旧版行为。
+**版本范围**　当前正式版为 **1.4.0**。参阅[本轮验证范围](../../docs/工作台规范影响矩阵.md#实施与验证证据)。[1.3.0 验收记录](../../docs/labfolio-1.3-acceptance.md)仅说明旧版行为。
 
 ## 启动
 
