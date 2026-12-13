@@ -210,13 +210,9 @@ def schedule(p,ctx,tasks,r):
                     continue
                 target = old
             else:
-                if A.locked(old):
-                    row.update(review='日期已锁定，与改期冲突，请先核对',locked=True,
-                               event=event,proposed=times(old))
-                    blocked.add(key)
-                    continue
-                if event and sum(x.get('event')==event for x in tasks.values())>1:
-                    row.update(review='共用安排需协调',event=event,proposed=times(old))
+                if old and (t.get('fixed') or t.get('legacy_slot') or
+                            sum(x.get('event')==event for x in tasks.values())>1):
+                    row.update(review='固定或共用安排需协调',event=event,proposed=times(old))
                     blocked.add(key)
                     continue
                 group = (t.get('group'),t.get('stage_key'),sample)
@@ -242,6 +238,8 @@ def schedule(p,ctx,tasks,r):
                            reason='延期或前置时间冲突' if change else '最近可用半天')
                 if index>earliest and not merge:
                     row['occupied_from'] = slot(earliest,zone)
+                if old and old.get('time_source')!='planning':
+                    row.update(manual=True,selected=ref in r.get('move',[]),reason='手工或来源不明，需单独授权改期')
                 if t.get('deadline') and index>=interval(t['deadline'],zone)[0]:
                     row.update(late=True,risk='已晚于截止要求，请协调占用或截止时间',deadline=t['deadline'],
                                selected=ref in r.get('late',[]) and row['selected'])
@@ -264,7 +262,7 @@ def schedule(p,ctx,tasks,r):
             item.update(times(target),id=event,experiment=ctx['eid'],plan=ctx['plan'],calendar=ctx['project'],
                         kind=old.get('kind','实验计划'),title=old.get('title',t['title']),sync='pending',
                         time_source=old.get('time_source','manual') if row.get('link') else
-                                    'manual' if requested else 'planning')
+                                    'manual' if requested or row.get('manual') else 'planning')
             if sample:
                 item['scope'] = [sample]
             if t.get('stage'):

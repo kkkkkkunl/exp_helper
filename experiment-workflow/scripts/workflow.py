@@ -144,9 +144,14 @@ def properties(state):
 
 
 def apply_manual_end(state):
+    """Only undo an end caused by the checkbox. Final results own their own status."""
     execution = state['execution']
-    execution.pop('before_manual_end', None)
-    execution['status'] = 'ended' if state['document_flags']['manual'] else 'open'
+    if state['document_flags'].get('manual'):
+        if execution['status'] != 'ended':
+            execution['before_manual_end'] = execution['status']
+            execution['status'] = 'ended'
+    elif 'before_manual_end' in execution:
+        execution['status'] = execution.pop('before_manual_end')
 
 
 def observe_completion(state, previous):
@@ -158,8 +163,8 @@ def observe_completion(state, previous):
             value = C._yamlish.loads(fields['completed'])['completed']
             if type(value) is not bool:
                 raise C.SkillError('completed 必须为布尔值')
-            if value != flags.get('last') or 'manual' not in flags:
-                if 'last' in flags and value != flags['last']:
+            if value != flags.get('last'):
+                if 'last' in flags:
                     flags['transition'] = value
                     flags['previous_at'] = flags.get('at')
                 stamp = C._yamlish.loads(fields.get('completed_at', 'completed_at: null'))['completed_at']
@@ -172,7 +177,7 @@ def observe_completion(state, previous):
 
 def document_properties(state, previous, choice=None):
     """Apply the explicit choice without using it to qualify results for archiving."""
-    automatic, _ = properties(state)
+    automatic, at = properties(state)
     flags = observe_completion(state, previous)
     if choice is not None:
         if type(choice) is not bool:
@@ -180,23 +185,73 @@ def document_properties(state, previous, choice=None):
         if choice != flags.get('manual'):
             flags.update(manual=choice, at=None)
             flags['transition'] = choice
-    flags.setdefault('manual', False)
-    apply_manual_end(state)
-    flags['at'] = (flags.get('at') or C.ts_now()) if flags['manual'] else None
-    flags['last'] = flags['manual']
-    flags['conflict'] = flags['last'] != (automatic == 'completed')
-    return ('completed' if flags['last'] else 'in_progress'), flags['at']
+        apply_manual_end(state)
+    if flags.get('manual') and not flags.get('at') and not (
+            previous and 'meta-bind-button' in previous and
+            'completed_date' in metadata.blocks(metadata.split(previous)[0])[1]):
+        flags['at'] = C.ts_now()
+    automatic_value = automatic == 'completed'
+    flags['last'] = flags.get('manual', automatic_value)
+    flags['conflict'] = flags['last'] != automatic_value
+    if 'manual' in flags:
+        return ('completed' if flags['manual'] else 'in_progress'), flags['at']
+    return automatic, at
 
 
-def finish_choice(state):
+def submit_checked_record(p, eid, state, text, writes, *, explicit=False):
+    """Commit a checkbox transition and its result evidence with the record."""
     flags = state['document_flags']
-    flags.pop('transition', None)
+    transition = flags.pop('transition', None)
     flags.pop('previous_at', None)
     request = state.get('archive_request') or {}
-    if (not flags['last'] and request.get('source') == 'checkbox'
-            and request.get('status') == 'pending'):
-        state.setdefault('archive_history', []).append(dict(request, status='cancelled'))
-        state['archive_request'] = None
+    manual = request.get('source') == 'checkbox'
+    if explicit:
+        return
+    if transition is False:
+        if manual and request['status'] == 'pending':
+            state.setdefault('archive_history', []).append(dict(request, status='cancelled'))
+            state['archive_request'] = None
+        return
+    if transition is True:
+        # An independent pending submission already authorizes this archive.
+        if request.get('status') == 'pending' and not manual:
+            return
+        if request:
+            state.setdefault('archive_history', []).append(request)
+        request = state['archive_request'] = dict(source='checkbox', status='pending',
+            request_id='completion-'+uuid.uuid4().hex, scope=list(state['result_tasks']),
+            reason='待核对结果和库存', record_sha256=C.sha256_text(text))
+    elif not (manual and request['status'] == 'pending' and flags.get('manual')):
+        return
+    if state['record'].get('stale'):
+        request['reason'] = '原件已变化，请核对并保存当前记录'
+        return
+    tasks = state['result_tasks']
+    section = result_section(text)
+    # Existing result tasks retain their own evidence, missing fields and analysis links.
+    for key, task in list(tasks.items()):
+        if task.get('source') == 'checkbox' and task['text_evidence']['text'] != section:
+            state.setdefault('result_history', []).append(tasks.pop(key))
+    content = re.sub(r'<!--.*?-->|^#+ [^\n]*$', '', section, flags=re.S|re.M).strip()
+    if not tasks and content and not re.fullmatch(r'(?:待补充|待填写|待整理|暂无|未填写|[-—\s]+)', content):
+        key = request['request_id']
+        digest = C.sha256_text(text)
+        source = next((i for i in state['inputs'] if i['sha256']==digest), None)
+        if not source:
+            source_id = key+'-'+digest
+            path = p.experiment_dir(eid) / '原始输入' / (C.sha256_text(source_id)+'.txt')
+            writes[path] = text
+            source = dict(request_id=source_id, path=stored_path(p,path), sha256=digest)
+            state['inputs'].append(source)
+        tasks[key] = dict(status='completed', completed_at=C.ts_now(), files=[], analysis_tasks=[],
+                          text_evidence=dict(text=section, request_id=source['request_id'],
+                                             sha256=C.sha256_text(section), source_sha256=digest),
+                          source='checkbox')
+    request['scope'] = list(tasks)
+    complete = properties(state)[0] == 'completed'
+    flags['conflict'] = not complete
+    if not complete:
+        request['reason'] = '待补充最终结果或核对来源证据'
 
 
 def sync_record_properties(p, eid, state):
@@ -208,7 +263,7 @@ def sync_record_properties(p, eid, state):
     status, at = document_properties(state, text, state.pop('_completion_choice', None))
     updated = metadata.render(text, status, at, important=state.get('important'))
     writes = H.prepare(p, eid, state, text, updated, 'properties-' + uuid.uuid4().hex,
-                       '授权工作流动作同步执行状态或重要性属性')
+                       '授权工作流动作同步结果完成或重要性属性')
     if updated != text: writes[target] = updated
     flags = state['document_flags']
     # Accept an external toggle only when reversing the metadata reproduces the saved hash.
@@ -221,7 +276,7 @@ def sync_record_properties(p, eid, state):
             record['stale'] = False
     else:
         record['stale'] = True  # never adopt unrelated manual edits as a generated baseline
-    finish_choice(state)
+    submit_checked_record(p, eid, state, updated, writes)
     return writes
 
 
@@ -409,7 +464,7 @@ def write_record(p, eid, source, approve_current_hash=None, affects_results=None
         state.update(inventory='review_pending', inventory_reason=None)
     state.update(updated=C.ts_now(), archived=False, archived_at=None)
     writes[target] = text
-    finish_choice(state)
+    submit_checked_record(p, eid, state, text, writes)
     writes[state_path(p, eid)] = C.json_text(state)
     manifest = p.experiment_dir(eid) / '归档清单.json'
     if manifest.is_file():
@@ -475,30 +530,13 @@ def organize(p, eid, task_id, status, files=(), analysis_tasks=(), text_evidence
     return state
 
 
-def authorized_archive(state):
-    request = state.get('archive_request') or {}
-    scope = request.get('scope')
-    if (request.get('status') != 'pending' or not request.get('request_id')
-            or not isinstance(scope, list) or not scope
-            or not all(isinstance(key, str) for key in scope)
-            or set(scope) != set(state['result_tasks']) or properties(state)[0] != 'completed'):
-        return False
-    if request.get('source') == 'checkbox':
-        return (state.get('document_flags', {}).get('manual') is True
-                and bool(request.get('record_sha256'))
-                and request['record_sha256'] == (state.get('record') or {}).get('sha256'))
-    return True
-
-
 def maybe_archive(p, eid):
     state = read_state(p, eid)
-    flags = state.get('document_flags', {})
-    pending = state.get('archive_request') or {}
-    if 'transition' in flags or (pending.get('source') == 'checkbox' and
-            pending.get('status') == 'pending' and flags.get('manual') is False):
+    if 'transition' in state.get('document_flags', {}):
         save_state(p,eid,state)
     request = state.get('archive_request')
-    if not authorized_archive(state): return state
+    if not request or request.get('status') != 'pending': return state
+    if properties(state)[0] != 'completed': return state
     try:
         finalize(p, eid)
     except C.SkillError as exc:
@@ -519,13 +557,10 @@ def set_completed(p, eid, value):
     state['important'] = metadata.importance(text)
     flags = state.get('document_flags', {})
     if flags.get('manual') is value and 'transition' not in flags:
-        pending = state.get('archive_request') or {}
-        if not value and pending.get('source') == 'checkbox' and pending.get('status') == 'pending':
-            save_state(p,eid,state)
-        return state
+        return maybe_archive(p,eid)
     state['_completion_choice'] = value
     save_state(p, eid, state)
-    return state
+    return maybe_archive(p,eid)
 
 
 def set_important(p, eid, value):
@@ -538,8 +573,7 @@ def set_important(p, eid, value):
 
 def list_experiments(p):
     states = [read_state(p, f.parent.parent.name) for f in p.experiments.glob('*/.experiment-workflow/workflow.json')]
-    return sorted(states, key=lambda s: (s['execution']['status'] != 'ended',
-                  s.get('updated') or '', s['experiment']), reverse=True)
+    return sorted(states, key=lambda s: (bool(s.get('actual_date')), s.get('actual_date') or '', s['experiment']), reverse=True)
 
 
 def review_inventory(p, eid, mode, reason=None):
@@ -552,6 +586,8 @@ def review_inventory(p, eid, mode, reason=None):
         # Prevent accepting a previous round's receipt as this round's new operations.
         state['inventory_previous_plan'] = C.sha256_file(path) if path.is_file() else None
     save_state(p, eid, state)
+    if (state.get('archive_request') or {}).get('source') == 'checkbox':
+        return maybe_archive(p,eid)
     return state
 
 
@@ -598,7 +634,7 @@ def _finalize(p, eid):
                     'analysis': state['analysis'], 'result_tasks': state['result_tasks'],
                     'inventory': state['inventory'], 'issues': state['issues']}
         state.update(archived=True, archived_at=at)
-        if authorized_archive(state):
+        if state.get('archive_request') and properties(state)[0] == 'completed':
             state['archive_request'].update(status='done', reason=None)
         action_transaction(p, {p.experiment_dir(eid) / '归档清单.json': C.json_text(manifest),
                                state_path(p, eid): C.json_text(state)})

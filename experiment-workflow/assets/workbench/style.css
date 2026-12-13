@@ -99,14 +99,7 @@ details summary{cursor:pointer}details small{display:block}.scroll{max-height:52
 .list td:nth-last-child(-n+3){white-space:nowrap}
 .list td:nth-child(3){width:31%;min-width:130px}
 .purpose summary{cursor:pointer;color:var(--green);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:clamp(110px,19vw,340px)}
-.purpose div{white-space:pre-wrap;padding:6px 0;overflow-wrap:anywhere}
-.purpose summary *{white-space:inherit}
-.record-options{margin-bottom:12px}
-.record-options select,.record-options input{width:auto;max-width:100%}
-#query{width:100%}
-.form [data-pos]{display:flex;flex-wrap:wrap;gap:8px}
-.form [data-pos] label{display:flex;align-items:center;flex:1 0 9em;white-space:nowrap;color:var(--ink)}
-.form [data-pos] select{width:6em}
+.purpose div{white-space:pre-wrap;padding:6px 0}
 @media(max-width:850px){
  .list,.list tbody{display:block}.list thead{display:none}
  .list tr{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding:10px 0;border-top:1px solid var(--edge)}

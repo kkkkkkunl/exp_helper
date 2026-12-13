@@ -67,10 +67,10 @@ function collect(){
  if(scope&&!db.projects.some(p=>p.id===scope))scope=''
  projects=db.projects.filter(p=>!scope||p.id===scope)
  const all=field=>projects.flatMap(p=>(p[field]||[]).map(x=>({...x,p})))
- rows=all('rows').sort((a,b)=>Number(a.completed===true)-Number(b.completed===true)||(b.updated||0)-(a.updated||0)||b.eid.localeCompare(a.eid))
- events=all('events').concat(db.catalog?animalEvents():[]).sort((a,b)=>slot(a).localeCompare(slot(b)))
+ rows=all('rows').sort((a,b)=>(b.actual||'').localeCompare(a.actual||'')||b.eid.localeCompare(a.eid))
+ events=all('events').sort((a,b)=>slot(a).localeCompare(slot(b)))
  tasks=all('tasks')
- stocks=db.catalog?sharedStock():all('stock');alerts=all('alerts')
+ stocks=all('stock');alerts=all('alerts')
 }
 const slot=e=>e.period||(e.time||'')+'–'+(e.end||'').slice(11,16)
 const subsets=()=>[rows,rows.filter(r=>r.completed===false),rows.filter(r=>r.important),rows.filter(r=>r.completed)]
@@ -84,7 +84,6 @@ function wave(j){
 }
 function shell(){
  $('#rail').innerHTML=`<div class="brand">${I('lab')}<span>Labfolio</span></div><h5>工作空间</h5>`+names.map((n,i)=>
- db.catalog&&i>=3&&i<=5?(i===3?resourceRail():''):
  (i===3?'<hr><h5>资源库</h5>':i===7?'<div class="foot"></div>':'')+`<button data-act="nav:${i}" title="${n}" class="${(i===2&&doc||page===n&&!doc)?'active':''}">${I(navIcons[i])}<span>${n}</span></button>`).join('')+
  `<div class="profile"><b class="avatar">LV</b><div>个人工作区<small>${labelMode()}</small></div></div>`
  $('#bar').innerHTML=`<button class="search" data-act="search">${I('search')}${offline?'搜索实验摘要…':'搜索实验、样本、引物、抗体…'}<kbd>Ctrl K</kbd></button>
@@ -98,8 +97,7 @@ function table(list,recent=false){
  const columns=['实验名称','所属项目','实验目的','状态','实验日期','重要程度']
  return '<div class="tablewrap"><table class="list"><thead><tr>'+columns.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+list.map(r=>{
   const i=rows.indexOf(r)
-  const summary=offline||r.p.error?null:purposeHTML((r.purpose||'').trim())
-  const purpose=summary===null?'连接后查看':!summary?'未填写':`<details class="purpose"><summary>${summary}</summary><div>${summary}</div></details>`
+  const purpose=offline||r.p.error?'连接后查看':!r.purpose?'未填写':`<details class="purpose"><summary>${esc(r.purpose.split('\n')[0])}</summary><div>${esc(r.purpose)}</div></details>`
   const star=r.important===true?'重要':r.important===false?'普通':'待核对'
   const name=r.p.name+(db.projects.some(p=>p!==r.p&&p.name===r.p.name)?' · '+r.p.id.slice(0,6):'')
   const completion=offline||r.p.error||r.readonly||typeof r.completed!=='boolean'?'':`<input type="checkbox" data-act="complete:${i}" aria-label="实验完成 · ${esc(r.title)}" title="标记实验执行结束，保留步骤进度" ${r.completed?'checked':''}> `
@@ -108,7 +106,8 @@ function table(list,recent=false){
   return '<tr>'+values.map((v,j)=>`<td data-label="${columns[j]}">${v}</td>`).join('')+'</tr>'
  }).join('')+'</tbody></table></div>'
 }
-const statusTag=r=>(r.completed===true?tag('已完成','dim'):r.completed===false?tag('● 进行中'):tag('请核对完成属性','warn'))
+const statusTag=r=>(r.completed===true?tag('已完成','dim'):r.completed===false?tag('● 进行中'):tag('待核对','warn'))+
+ (r.archive_status?`<small title="${esc(r.archive_reason||'')}"> ${esc(r.archive_status)}</small>`:'')
 const recordLink=r=>offline&&!r.p.error?`<a class="name" href="${esc(db.default==='Obsidian'?r.obsidian:r.uri)}">${I('doc')} ${esc(r.title)}</a>`:B(r.title,'read:'+rows.indexOf(r),'doc','name')
 const statCards=()=>`<div class="grid">${subsets().map((list,i)=>`<button data-act="filter:${i}" class="stat" style="--t:${['#e2f3ed','#e7effd','#fdf0d9','#efeafc'][i]};--c:${['#367e66','#537bc0','#bd852d','#8163b7'][i]}"><span>${I(['lab','clock','star','check'][i])}${categories[i]}</span><b>${list.length}</b>${wave(i)}</button>`).join('')}</div>`
 function conflict(e){
@@ -123,29 +122,13 @@ const progress=list=>{
 }
 const samePlan=(a,b)=>a.p===b.p&&(a.eid?a.eid===b.eid:a.plan&&a.plan===b.plan)
 const active=t=>!t.done&&!t.skipped&&!t.cancelled
-const calendarModes=['日','周','月']
-const calendarMode=()=>db.calendarViews?.[page]||'周'
-function calendarPage(d,mode,n){
- if(!n)return new Date()
- if(mode!=='月')return plus(d,n*(mode==='周'?7:1))
- const x=new Date(d)
- x.setMonth(x.getMonth()+n,1)
- x.setDate(Math.min(d.getDate(),new Date(x.getFullYear(),x.getMonth()+1,0).getDate()))
- return x
-}
 function calendar(){
- const mode=calendarMode(),sel=day(dt),month=mode==='月'
- const anchor=month?plus(dt,1-dt.getDate()):dt
- const start=mode==='日'?dt:plus(anchor,-((anchor.getDay()+6)%7))
- const count=month?7*Math.ceil(((anchor.getDay()+6)%7+new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate())/7):mode==='周'?7:1
- const turn=(n,arrow,label)=>'<span data-day="'+day(calendarPage(dt,mode,n))+'">'+icon(arrow,'calendarPage:'+n,label+mode)+'</span>'
- let html='<div class="line">'+segment(calendarModes,mode,'calendarMode')+'<b>'+sel+'</b><div class="row">'+turn(-1,'back','上一')+B('今天','calendarPage:0','','ghost')+turn(1,'arrow','下一')+'</div></div><div class="week">'
- for(let i=0;i<count;i++){
-  const d=plus(start,i),v=day(d),total=events.filter(x=>x.date===v).length
-  const label=(i<7?'周'+'日一二三四五六'[d.getDay()]:'')+'<b>'+(month&&d.getMonth()!==dt.getMonth()?d.getMonth()+1+'/':'')+d.getDate()+'</b>'
-  html+='<button class="'+(sel===v?'sel':'')+'" aria-label="'+v+'，'+total+' 项" data-day="'+v+'" data-act="date:'+v+'">'+label+(month?(total?total+' 项':'　'):'<i>'+'<em></em>'.repeat(Math.min(total,4))+'</i>')+'</button>'
+ const start=plus(dt,-((dt.getDay()+6)%7)),sel=day(dt)
+ let html=`<div class="line"><b>${dt.getFullYear()}年 ${dt.getMonth()+1}月</b><div class="row">${icon('back','week:-7','上一周')}${B('今天','week:0','','ghost')}${icon('arrow','week:7','下一周')}</div></div><div class="week">`
+ for(let i=0;i<7;i++){
+  let d=plus(start,i),v=day(d)
+  html+=`<button class="${sel===v?'sel':''}" data-day="${v}" data-act="date:${v}">周${'一二三四五六日'[i]}<b>${d.getDate()}</b><i>${events.filter(x=>x.date===v).slice(0,4).map(()=>'<em></em>').join('')}</i></button>`
  }
-
  let list=events.filter(x=>x.date===sel)
  const hr=e=>period==='上下午'&&!e.period?(e.time<'12:00'?'上午':'下午'):slot(e)
  const upcoming=events.filter(e=>e.date>=today()||e.status_label?.includes('占位已过期')).sort((a,b)=>a.date.localeCompare(b.date)||(a.time||(a.period==='上午'?'00':'12')).localeCompare(b.time||(b.period==='上午'?'00':'12'))).slice(0,5)
@@ -157,7 +140,7 @@ function calendar(){
  const notice=pending.length?'<p class="warn">日历待恢复 · '+pending.map(t=>esc(t.title)).join('、')+'</p>':''
  return html+'</div>'+(projects.some(p=>p.coverageIncomplete)?'<p class="warn">忙闲检查范围不完整</p>':'')+notice+(list.length?list.map((e,i)=>{
  let group=tasks.filter(t=>t.p===e.p&&(e.experiment?t.eid===e.experiment:e.plan?t.plan===e.plan:t.event===e.id))
- return `<div class="event" draggable="${!offline&&e.locked!==true&&!e.p.error}" data-index="${events.indexOf(e)}" style="--mark:${['#24856b','#537abb','#9c75ce'][i%3]}"><time>${esc(hr(e))}</time>${B(e.title,'event:'+events.indexOf(e),'','name grow')}${group.length?`<small>${progress(group)}</small>`:''}${e.locked===true?tag('已锁定'):''}${e.status_label?tag(e.status_label,'warn'):''}${conflict(e)?tag('时间冲突','warn'):tag(e.kind,['','blue','violet'][i%3])}</div>`}).join(''):empty('这一天还没有安排',offline?'':B('添加日程','addEvent','plus','ghost')))+recent
+ return `<div class="event" draggable="${!offline}" data-index="${events.indexOf(e)}" style="--mark:${['#24856b','#537abb','#9c75ce'][i%3]}"><time>${esc(hr(e))}</time>${B(e.title,'event:'+events.indexOf(e),'','name grow')}${group.length?`<small>${progress(group)}</small>`:''}${e.status_label?tag(e.status_label,'warn'):''}${conflict(e)?tag('时间冲突','warn'):tag(e.kind,['','blue','violet'][i%3])}</div>`}).join(''):empty('这一天还没有安排',offline?'':B('添加日程','addEvent','plus','ghost')))+recent
 }
 function todo(){
  const valid=tasks.filter(t=>t.eid||t.plan),count=valid.filter(t=>t.done).length
@@ -191,36 +174,14 @@ function render(){
   html+=statCards()+'<div class="board">'+(db.layout.order||[0,1,2,3,4]).filter(i=>!db.layout.hidden?.includes(i)).map(box).join('')+'</div>'
  }else if(page==='实验日历')html+=head(page,offline?'':B('新增关键步骤','addTask','plus','primary'))+'<div class="board">'+box(0)+box(1)+'</div>'
  else if(page==='实验记录'){
-  html+=head(page,segment(['全部','进行中','已完成'],['全部','进行中','已完成'][filters],'status'))+`<div class="card">
-   <div class="row wrap record-options">
-    <select aria-label="所属项目" data-list="project">${options([['','全部项目'],...projects.map(p=>[p.id,p.name+' · '+p.id.slice(0,6)])],criteria.project)}</select>
-    <select aria-label="重要程度" data-list="importance">${options(['全部重要程度','重要','普通'],criteria.importance)}</select>
-    <label>实验日期 <input type="date" data-list="date" value="${esc(criteria.date)}"></label>
-    <select aria-label="排序" data-list="order">${options(['进行中优先','实验日期降序','最近更新','重要优先'],criteria.order)}</select>
-    ${B('重置','filter:0')}
-   </div>
-   <input id="query" placeholder="搜索名称、编号、项目、目的或日期…" value="${esc(query)}"><div id="results">${results()}</div></div>`
+  html+=head(page,segment(categories,categories[filters],'filter'))+`<div class="card"><div class="line"><input id="query" placeholder="搜索名称、编号、项目、目的或日期…" class="grow" value="${esc(query)}"><span class="muted">${subsets()[filters].length} 项</span></div><div id="results">${results()}</div></div>`
  }else if(page==='设置')html+=settings()
  else html+=resources()
  $('#content').innerHTML=(offline?'':tabBar())+html
 }
 
 
-const defaultCriteria=()=>({project:'',importance:'全部重要程度',date:'',order:'进行中优先'})
-let criteria=defaultCriteria()
-function results(){
- const {project,importance,date,order}=criteria
- const list=rows.filter(r=>(!filters||r.completed===(filters===2))&&(!project||r.p.id===project)
-  &&(importance==='全部重要程度'||r.important===(importance==='重要'))&&(!date||r.actual===date)
-  &&[r.title,r.eid,r.p.name,r.tags,r.purpose,r.actual].join(' ').toLowerCase().includes(query.toLowerCase()))
- if(order==='实验日期降序')list.sort((a,b)=>(b.actual||'').localeCompare(a.actual||''))
- if(order==='最近更新')list.sort((a,b)=>(b.updated||0)-(a.updated||0))
- if(order==='重要优先')list.sort((a,b)=>Number(!!b.important)-Number(!!a.important))
- return '<small>'+list.length+' 项</small>'+table(list)
-}
-document.addEventListener('change',e=>{
- if(e.target.dataset.list){criteria[e.target.dataset.list]=e.target.value;$('#results').innerHTML=results()}
-})
+const results=()=>table(subsets()[filters].filter(r=>[r.title,r.eid,r.p.name,r.tags,r.purpose,r.actual].join(' ').toLowerCase().includes(query.toLowerCase())))
 function settings(){
  if(offline)return head('设置',tag(labelMode()))+'<div class="card"><h2>项目清单</h2>'+db.projects.map(p=>'<p>'+esc(p.name+' · '+p.root)+'</p>').join('')+'<p>摘要生成于 '+esc(db.at)+'</p>'+B('进入本机编辑','connect')+'</div>'
  return head('设置',tag(labelMode()))+`<div class="vstack"><div class="card"><div class="line"><h2>项目清单</h2><div class="row">${B('扫描目录','register:scan')}${B('打开项目','register:addProject','folder')}${B('新建项目','register:create','plus','primary')}</div></div>`+
@@ -229,16 +190,13 @@ function settings(){
  <div class="card"><h2>可恢复草稿</h2>${(db.drafts||[]).map((s,i)=>`<div class="item"><span class="grow">${esc(s.eid||'未命名实验')} · ${esc(new Date(s.time*1000).toLocaleString())}</span>${B('恢复','restore:'+i)}${B('丢弃','drop:'+i)}</div>`).join('')||empty('暂无草稿')}</div></div>`
 }
 function resources(){
- if(page==='模板中心'&&!offline&&window.templatePage)return window.templatePage()
- if(db.catalog&&page!=='模板中心')return resourcePage()
  let kind=page.slice(0,2),tpl=page==='模板中心'
- let action=db.mode==='desktop'&&kind!=='样本'?B('高级管理','tool:'+kind,'sliders'):''
+ let action=db.mode==='desktop'?B('高级管理','tool:'+kind,'sliders'):''
  let data=stocks.filter(s=>s.kind===kind)
  return head(page,`<div class="row">${action}${offline||tpl?'':B('登记入库','stock','plus','primary')}</div>`)+`<div class="card">`+(offline?projects.map(p=>'<p>'+esc(p.name+' · '+(tpl?'模板请连接本机后查看':kind+' '+(p.resources?.[kind]??'未知')+' 项'))+'</p>').join('')+B('进入本机编辑','connect'):tpl?projects.map(p=>p.templates.map(t=>`<div class="item"><span class="grow">${esc(t)} <small>${esc(p.name)}</small></span>${B('使用模板','template:'+db.projects.indexOf(p)+':'+p.templates.indexOf(t))}</div>`).join('')).join('')||empty('暂无已登记的模板'):data.length?`<div class="tablewrap"><table><tr><th>编号</th><th>名称</th><th>项目</th><th>位置</th><th>余量</th><th>操作</th></tr>${data.map(s=>`<tr><td>${esc(s.id)}</td><td>${esc(s.name)}</td><td>${esc(s.p.name)}</td><td>${esc(s.location)}</td><td>${esc((s.qty??'未知')+' '+s.unit)}</td><td>${B('库存操作','stock:'+stocks.indexOf(s))}</td></tr>`).join('')}</table></div>`:empty('暂无'+kind))+'</div>'
 }
 async function update(op,a){
  db=await api(op,a);close();render();if(db.exportError)toast('离线摘要更新失败 · '+db.exportError)
- if(db.calendarWarnings?.length)toast(db.calendarWarnings.join('、'))
 }
 const mutation=(op,t,opt={})=>update(op,{project:t.p.id,rev:t.p.rev,id:t.id,...opt})
 function go(n){if(doc)leaveDoc();doc=null;page=n;query='';close();render();scrollTo(0,0)}
@@ -298,29 +256,12 @@ async function act(code,el){
  let [op,id,arg]=code.split(':'),i=Number(id),r=rows[i],t=tasks[i],e=events[i],p=db.projects[i]
  if(op==='close')return close()
  if(!offline&&writing)return
- if(op==='res')return resourceAction(id,arg)
- if(op==='event'&&e?.animal)return animalAction(e)
  if(op==='assistant')return openAssistant()
  if(op==='tab'||op==='closeTab')return switchTab(i,op==='closeTab')
- if(op==='nav'&&names[i]!=='实验记录')return go(names[i])
- if(op==='status'){filters=i;return render()}
- if(op==='filter'||(op==='nav'&&names[i]==='实验记录')){
-  filters=op==='nav'?0:[0,1,0,2][i]
-  criteria=defaultCriteria()
-  if(op==='filter'&&i===2)criteria.importance='重要'
-  return go('实验记录')
- }
+ if(op==='nav')return go(names[i])
+ if(op==='filter'){filters=i;return go('实验记录')}
  if(op==='period'){period=['小时','上下午'][i];return render()}
- if(op==='calendarMode'){
-  const mode=calendarModes[i]
-  if(!offline)return update('prefs',{calendarView:[page,mode]})
-  db.calendarViews={...db.calendarViews,[page]:mode}
-  return render()
- }
- if(op==='calendarPage'||op==='date'){
-  dt=op==='date'?new Date(id+'T12:00'):calendarPage(dt,calendarMode(),i)
-  return render()
- }
+ if(op==='week'||op==='date'){dt=op==='date'?new Date(id+'T12:00'):i?plus(dt,i):new Date();return render()}
  if(op==='alerts')return pop('库存与有效期提醒',alertList(alerts.length))
  if(op==='search'){
   pop('全局搜索','<input autofocus placeholder="输入实验名称、编号或关键字" id="find" style="width:100%"><div id="hits" class="scroll"></div>',true)
@@ -330,22 +271,15 @@ async function act(code,el){
  if(op==='path')return pop('原始记录',`<p>${esc(r.p.name)}</p><pre>${esc(r.path)}</pre><div class="actions">${B('复制路径','copy:'+i,'copy')}${r.p.error?'':offline?`<a class="btn" href="${esc(r.obsidian)}">Obsidian</a><a class="btn" href="${esc(r.uri)}">打开原件</a>`:B('打开目录','open:'+i+':目录')+B('Obsidian','open:'+i+':Obsidian')+B('系统默认','open:'+i+':系统')+B('内置阅读','internal:'+i,'','primary')}</div>`)
  if(op==='copy'){await navigator.clipboard.writeText(r.path);close();return toast('已复制路径')}
  if(op==='task')return taskDetail(t,i)
- if(op==='event'){
-  const linked=rows.find(r=>r.p===e.p&&r.eid===e.experiment)
-  const steps=tasks.filter(t=>t.p===e.p&&(t.event===e.id||Object.values(t.slots||{}).includes(e.id)))
-  let actions=offline?'':B(e.locked===true?'解锁日期':'锁定日期','lockDate:'+i)+(e.locked===true?'':B('改期','move:'+i))+B('取消日程','cancel_event:'+i)
-  if(linked)actions+=offline?recordLink(linked):B('打开实验','read:'+rows.indexOf(linked))
-  else if(!offline&&!e.experiment&&e.kind==='实验计划')actions+=B('开始实验','begin:'+i,'','primary')
-  return pop(e.title,'<p>'+esc([e.p.name,e.date,slot(e),e.status_label,conflict(e)?'时间冲突':''].filter(Boolean).join(' · '))+'</p>'+steps.map(t=>'<div class="item">'+B(t.title,'task:'+tasks.indexOf(t),'task','name')+'</div>').join('')+'<div class="actions">'+actions+'</div>')
- }
+ if(op==='event')return pop(e.title,`<p>${esc(e.p.name+' · '+e.date+' '+slot(e)+' '+(e.status_label||''))}</p>${tasks.filter(t=>t.p===e.p&&(t.event===e.id||Object.values(t.slots||{}).includes(e.id))).map(t=>`<div class="item">${B(t.title,'task:'+tasks.indexOf(t),'task','name')}</div>`).join('')}<div class="actions">${offline?'':B('改期','move:'+i)+B('取消日程','cancel_event:'+i)+(e.experiment?B('打开实验','read:'+rows.findIndex(r=>r.p===e.p&&r.eid===e.experiment)):e.kind==='实验计划'?B('开始实验','begin:'+i,'','primary'):'')}</div>`)
  if(op==='layout'){
   let order=db.layout.order||[0,1,2,3,4]
-  form('自定义首页',order.map(j=>`<div class="row" data-pos="${j}"><label><input type="checkbox" name="v${j}" ${db.layout.hidden?.includes(j)?'':'checked'}><b class="grow">${titles[j]}</b></label><select aria-label="${titles[j]}宽度" name="s${j}">${options([['5','窄'],['6','一半'],['7','宽'],['12','整行']],String(db.layout.sizes?.[j]||[7,5,12,6,6][j]))}</select>${B('上移','lift','','ghost')}</div>`).join('')+B('恢复默认','resetLayout'),async d=>{
+  form('自定义首页',order.map(j=>`<div class="row" data-pos="${j}"><input type="checkbox" name="v${j}" ${db.layout.hidden?.includes(j)?'':'checked'}><b class="grow">${titles[j]}</b><select name="s${j}">${options([['5','窄'],['6','一半'],['7','宽'],['12','整行']],String(db.layout.sizes?.[j]||[7,5,12,6,6][j]))}</select>${B('上移','lift','','ghost')}</div>`).join('')+B('恢复默认','resetLayout'),async d=>{
    let layout={order:$$('[data-pos]').map(el=>Number(el.dataset.pos)),hidden:order.filter(j=>!d['v'+j]),sizes:order.map((_,j)=>Number(d['s'+j]))}
    if(offline){db.layout=layout;close();render()}else await update('prefs',{layout})
   });return
  }
- if(op==='lift'){let box=el.parentElement;if(box.previousElementSibling?.hasAttribute("data-pos"))box.previousElementSibling.before(box);return}
+ if(op==='lift'){let box=el.parentElement;if(box.previousElementSibling)box.previousElementSibling.before(box);return}
  if(op==='resetLayout'){if(offline){db.layout={};close();return render()}return update('prefs',{layout:{}})}
  if(offline)return connect()
  if(op==='bridge'&&confirm('确定更改当前用户的登录连接组件？移除将同时清除已配对浏览器授权。'))return update('connector',{mode:id})
@@ -382,7 +316,6 @@ async function act(code,el){
   }catch(err){await act('path:'+i);fail(err)}
   return
  }
- if(op==='templates')return window.templateLibrary(p.id,arg)
  if(op==='new'||op==='template'){
   if(!projects.some(p=>!p.error))return act('register:addProject')
   let pr=p||projects.find(x=>!x.error)
@@ -391,7 +324,6 @@ async function act(code,el){
  }
  if(op==='begin')return openDoc('new',{project:e.p.id,event:e.plan||e.id,title:events.find(x=>x.id===e.plan&&x.p===e.p)?.title||e.title})
  if(op==='restore'||op==='drop'){let d=db.drafts[i];if(op==='restore')return openDoc('restore',{project:d.project,sid:d.id});if(confirm('丢弃这份未提交草稿？')){await queue;await api('discard',{sid:d.id,project:d.project});const j=tabs.findIndex(s=>s.id===d.id);if(j>=0)tabs.splice(j,1);return update('list',{})}return}
- if(op==='lockDate')return mutation(op,e,{locked:e.locked!==true})
  if(op==='move')return editDate(e)
  if(op==='cancel_event'){if(confirm('取消日程？保留实验原件。'))return mutation(op,e);return}
  if(op==='addEvent'||op==='addTask')return addTask(op)
@@ -409,9 +341,8 @@ async function act(code,el){
  if(op==='delete'||op==='skip')return mutation(op,t)
  if(op==='terminate'){if(confirm('终止实验安排并取消剩余待办？保留实际执行历史。'))return mutation(op,t,{eid:t.eid});return}
  if(op==='stock'){
-  let x=stocks[i],k=db.catalog?currentLibrary().kind:page.slice(0,2)
-  const details=!x&&k==='样本'?input('material','材料')+input('source','来源')+input('group','分组'):''
-  return form(x?'库存操作 · '+x.name:'登记'+k,(x?select('op','操作',['取用','归还','盘点','报废']):fieldProject()+input('id','容器编号','','text','required')+input('product','资料编号','','text','required')+input('name','名称')+details+input('batch','批次')+input('unit','单位'))+input('quantity','数量','','number','min="0" step="any"')+input('note','说明'),d=>update('stock',{project:x?.booking||x?.p.id||d.project,line:{...d,details:details?{material:d.material,source:d.source,group:d.group}:{},kind:k,id:x?.id||d.id,op:d.op||'入库',quantity:d.quantity===''?null:Number(d.quantity)}}),'确认记账')
+  let x=stocks[i],k=page.slice(0,2)
+  return form(x?'库存操作 · '+x.name:'登记'+k,(x?select('op','操作',['取用','归还','盘点','报废']):fieldProject()+input('id','容器编号','','text','required')+input('product','资料编号','','text','required')+input('name','名称')+input('batch','批次')+input('unit','单位'))+input('quantity','数量','','number','min="0" step="any"')+input('note','说明'),d=>update('stock',{project:x?.p.id||d.project,line:{...d,kind:k,id:x?.id||d.id,op:d.op||'入库',quantity:d.quantity===''?null:Number(d.quantity)}}),'确认记账')
  }
  if(doc)return docAction(op,id,arg,el)
 }
@@ -420,21 +351,7 @@ document.addEventListener('input',e=>{if(e.target.id==='query'){query=e.target.v
 document.addEventListener('change',ev=>{if(ev.target.dataset.sample){let [i,j]=ev.target.dataset.sample.split(':'),t=tasks[i];mutation('sample',t,{sample:Object.keys(t.samples)[j],status:ev.target.value}).catch(fail)}})
 document.addEventListener('dragstart',e=>{if(e.target.dataset.index)e.dataTransfer.setData('text/labfolio',e.target.dataset.index)})
 document.addEventListener('dragover',e=>{if(e.target.closest('[data-day]'))e.preventDefault()})
-document.addEventListener('drop',async ev=>{
- const d=ev.target.closest('[data-day]'),e=events[ev.dataTransfer.getData('text/labfolio')]
- if(!e||!d||offline||e.locked===true)return
- ev.preventDefault()
- const date=d.dataset.day
- if(date===e.date)return
- try{
-  if(e.animal){
-   if(e.done)return
-   await resSend('move',{id:e.id,date})
-  }else await mutation('move',e,{date,only:date<e.date&&!!(e.experiment||e.plan)&&!confirm('后续日程一起提前？取消则仅移动当前步骤。')})
-  dt=new Date(date+'T12:00')
-  render()
- }catch(err){fail(err)}
-})
+document.addEventListener('drop',ev=>{let d=ev.target.closest('[data-day]'),e=events[ev.dataTransfer.getData('text/labfolio')];if(!e||!d)return;ev.preventDefault();mutation('move',e,{date:d.dataset.day,only:d.dataset.day<e.date&&!confirm('后续日程一起提前？取消则仅移动当前步骤。')}).catch(fail)})
 document.addEventListener('keydown',e=>{if(!modal.open&&e.ctrlKey&&e.key.toLowerCase()==='k'){e.preventDefault();act('search').catch(fail)}if(doc&&e.ctrlKey&&e.key.toLowerCase()==='s'){e.preventDefault();if(!modal.open){if(document.activeElement.dataset.prop)document.activeElement.blur();saveDoc().catch(fail)}}})
 async function refresh(){
  if(modal.open||document.hidden)return

@@ -144,8 +144,7 @@ def draft(p,session,action='confirm'):
             data['affects_results'] = tasks
     if action=='final_results':
         result = W.result_section(text)
-        content = re.sub(r'<!--.*?-->|^#+ [^\n]*$', '', result, flags=re.S|re.M).strip()
-        if not content or re.fullmatch(r'(?:待补充|待填写|待整理|暂无|未填写|[-—\s]+)', content):
+        if not result:
             raise C.SkillError('请先填写最终结果')
         data.update(submission_kind='final',results=[{'id':'desktop-result','text':result}])
     return data

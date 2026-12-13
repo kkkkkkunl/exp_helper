@@ -131,7 +131,7 @@ function propControl(key,fields,inline=false){
   return '<input type="checkbox" data-read-important aria-label="重要" '+(v==='true'?'checked ':'')+(doc.readonly||field.type!=='checkbox'?'disabled':'')+'>'
  }
  if(!view&&key==='completed'&&doc.experiment&&!doc.readonly&&field.type==='checkbox')
-  return `<input type="checkbox" data-read-completion aria-label="已完成" title="标记实验执行结束，保留步骤进度" ${v==='true'?'checked':''}>`
+  return `<input type="checkbox" data-read-completion aria-label="已完成" title="勾选后自动提交正式记录中的结果并检查归档条件" ${v==='true'?'checked':''}>`
  if(!view||doc.readonly||key==='experiment_id')return `<span>${esc(field.type==='checkbox'?(v==='true'?'是':'否'):v||'—')}</span>`
  return `<input data-prop="${esc(key)}" aria-label="${esc(propLabels[key]||key)}" type="${field.type}" value="${esc(v)}" ${field.type==='checkbox'&&v==='true'?'checked':''}>`
 }
@@ -142,27 +142,6 @@ function setProp(k,val){
  if(p)replaceLines(p.i,1,raw)
  else if(end)replaceLines(end-1,0,raw)
  else replaceLines(0,0,'---\n'+raw+'\n---')
-}
-// Marked masks code and escapes before matching emphasis. Keep offsets and source intact.
-marked.use({tokenizer:{emStrong(src,masked,prev){
- if(!src.startsWith('**'))return false
- const boundary=masked.replace(/\p{P}(?=\*\*\p{Script=Han})/gu,p=>'字'.repeat(p.length))
- return marked.Tokenizer.prototype.emStrong.call(this,src,boundary,prev)
-}}})
-function purposeHTML(raw){
- const tpl=document.createElement('template')
- tpl.innerHTML=marked.parseInline(raw)
- // Rebuild a text-only subset without attributes, links, images or editor controls.
- function clean(node){
-  if(node.nodeType===3)return esc(node.data)
-  if(node.nodeType!==1)return ''
-  if(node.tagName==='IMG')return esc(node.getAttribute('alt')||'')
-  if(node.tagName==='BR')return '\n'
-  const content=Array.from(node.childNodes,clean).join('')
-  const tag=node.tagName.toLowerCase()
-  return ['strong','em','code','del','b','i'].includes(tag)?'<'+tag+'>'+content+'</'+tag+'>':content
- }
- return Array.from(tpl.content.childNodes,clean).join('')
 }
 function safeContent(raw,inline=false){
  const source=raw.replace(/(!?)\[\[([^\]\n]+)\]\]/g,(_,bang,content)=>{
@@ -328,25 +307,6 @@ function renderDoc(){
  $('#content').innerHTML=tabBar()+`<div class="heading doc-head"><div class="row">${icon('back','backDoc','返回')}<h2 class="clip">${esc(title)}</h2>${tag(db.projects.find(p=>p.id===doc.project)?.name||'')}</div><div class="row wrap">${view===2&&doc.experiment?'<label>'+propControl('important',fields)+' 重要</label>':''}${segment(modes,modes[view],'view')}${doc.readonly?'':B('暂停','pause')+B('提交最终结果','final_results')+B('保存','save','','primary')}</div></div>
  <div class="line" style="margin-bottom:12px"><small id="saveStatus">${esc(doc.readonly||((doc.dirty||doc.changed)?'编辑草稿':view===1?'点击段落编辑，双击单元格填写 · Ctrl+S 保存':'已载入 · '+(doc.experiment||'尚未正式保存')))}</small><div class="row">${doc.experiment?B('关键步骤','docTasks','task','ghost')+B('原件','original','folder','ghost'):''}</div></div><article class="paper card">${content}</article>`
  if(view===2)$('#source').oninput=e=>changed(e.target.value)
- if(doc.experiment){
-  const ref={project:doc.project,eid:doc.experiment}
-  const files=document.createElement('details')
-  $('.paper').append(files)
-  files.innerHTML='<summary>已登记附件</summary>'
-  files.ontoggle=async()=>{
-   if(!files.open)return
-   try{
-    const list=await api('recordFiles',ref)
-    files.innerHTML='<summary>已登记附件</summary>'+list.map(([id,name,mode],i)=>
-     '<div class="row">'+esc(name+' · '+mode)+'<button data-choose="'+i+'">选择打开程序</button><button data-folder-index="'+i+'">打开所在文件夹</button></div>').join('')
-    files.onclick=e=>{
-     const {choose,folderIndex}=e.target.dataset
-     if(choose===undefined&&folderIndex===undefined)return
-     api('recordFiles',{...ref,id:list[choose??folderIndex][0],operation:choose===undefined?'folder':'choose'}).catch(fail)
-    }
-   }catch(error){fail(error)}
-  }
- }
  for(let img of $$('[data-pic]')){
   let pic=pics[img.dataset.pic]
   api('image',{...sessionArgs(),ref:pic.url}).then(src=>{if(renderId===gen){img.src=src;pic.src=src}}).catch(e=>{img.alt=e.message+' · '+pic.alt;img.dataset.act='file';img.dataset.ref=pic.url})
@@ -378,7 +338,7 @@ async function docAction(op,id,arg,el){
  if(op==='backDoc'){go(page);await queue;db=await api('list');return render()}
  if(op==='view'){let n=position();view=i;renderDoc();return returnTo(n)}
  if(op==='pause'||op==='final_results'){
-  if(confirm(op==='pause'?'保存当前记录并暂停，随后核对剩余排期？':'提交当前最终结果？'))return saveDoc({action:op})
+  if(confirm(op==='pause'?'保存当前记录并暂停，随后核对剩余排期？':'提交当前最终结果并按原工作流检查归档？'))return saveDoc({action:op})
   return
  }
  if(op==='save')return saveDoc()
@@ -390,14 +350,7 @@ async function docAction(op,id,arg,el){
   if(op==='excel')return api('file',{...sessionArgs(),ref:sheet.dataset.workbook,mode:'Excel'})
   return loadSheet(sheet)
  }
- if(op==='legacyDone'&&!doc.readonly){
-  const {fields}=properties(doc.text.split('\n'))
-  if(fields.get('completed')?.val==='true')return toast('实验已完成')
-  setProp('completed',true)
-  if(fields.has('completed_date')||!fields.has('completed_at'))setProp('completed_date',today())
-  renderDoc()
-  return toast('已更新草稿，Ctrl+S 正式保存')
- }
+ if(op==='legacyDone'&&!doc.readonly){setProp('completed',true);setProp('completed_date',today());return toast('已更新草稿，Ctrl+S 正式保存')}
  if(['freeze','sort','addRow','delRow','addCol','delCol'].includes(op))return tableAction(op,i)
  if(op==='photo'){photoIndex=i;photoScale=1;compare=false;return viewer()}
  if(op==='photoPrev'||op==='photoNext'){photoIndex=(photoIndex+pics.length+(op==='photoPrev'?-1:1))%pics.length;return viewer()}
@@ -457,7 +410,8 @@ document.addEventListener('change',async e=>{
     render();returnTo(pos);scrollTo(0,y)
     if(selection)$('#source').setSelectionRange(...selection)
    }
-   toast(important?(value?'已标为重要':'已取消重要'):value?'实验已完成':'实验已恢复进行中')
+   const r=rows.find(x=>x.eid===s.experiment&&x.p.id===s.project)
+   toast(important?(value?'已标为重要':'已取消重要'):value?(r?.archive_reason||r?.archive_status||'实验已完成'):'已取消手动完成')
   }catch(err){e.target.checked=!value;fail(err)}
   finally{writing=false;$('#content').inert=false
    if(doc===s)(selection?$('#source'):$(important?'[data-read-important]':'[data-read-completion]'))?.focus({preventScroll:true})

@@ -9,7 +9,7 @@ import uuid
 import _common as C
 import desk_workspace as D
 
-VERSION='1.4.0-rc.1'
+VERSION='1.3.0'
 
 
 def preview(bundle,projects):

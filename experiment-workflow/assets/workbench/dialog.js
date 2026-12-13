@@ -1,59 +1,5 @@
 /* A reply belongs to its original project even after the panel is replaced. */
 const assistantDrafts=new Map()
-function splitMaterial(content){
- const method=[],layout=[]
- let table=false
- for(const line of content.split(/\r?\n/)){
-  if(/^\s*#*\s*(实验方法|方法|操作步骤|流程|protocol|methods?)/i.test(line))table=false
-  if(/^\s*#*\s*(记录表|实验记录表|数据表|记录模板|results? table)/i.test(line))table=true
-  const group=table||/^\s*\||\S\s+\|\s+\S|.*,.*,/.test(line)?layout:method
-  group.push(line)
- }
- return {method:method.join('\n').trim(),layout:layout.join('\n').trim()}
-}
-function templateMaterial(projectId,f){
- const parts=splitMaterial(f.content)
- const source='来源：'+f.name+' · SHA-256 '+f.digest
- const fields=Object.entries(parts).map(([key,text])=>
-  '<label><input type="checkbox" name="keep'+key+'" '+(text?'checked':'')+'>保留'+(key==='method'?'方法':'记录表')+'</label><textarea rows="6" name="'+key+'">'+esc(text)+'</textarea>').join('')
- form('创建模板 · 同时保留时默认关联',input('name','模板名称',f.name)+'<small>'+esc(source)+'</small>'+fields,async d=>{
-  if(!projectId||!window.openTemplateDraft)throw Error('请在已连接项目中打开模板中心')
-  const draft={name:d.name,source}
-  for(const k of ['method','layout'])if(d['keep'+k]){
-   if(!d[k].trim())throw Error('请填写保留的模板内容')
-   draft[k]=d[k].trim()
-  }
-  if(!draft.method&&!draft.layout)throw Error('至少保留一份草稿')
-  close()
-  await window.openTemplateDraft(projectId,draft)
- },'预览草稿',true)
-}
-function materialCard(f,i,project,button){
- const choices=[['','暂存 · 未指定实验'],...(project?.rows||[]).map(r=>[r.eid,r.eid+' · '+r.title])]
- const act=(title,key)=>button(title,key+':'+i)
- return '<details open><summary>'+esc(f.name+' · '+f.status)+'</summary><small>'+esc(f.reason||'SHA-256 '+f.digest)+'</small>'+
-  (f.content?'<details><summary>仅阅读'+(f.truncated?' · 前十万字':'')+'</summary><pre style="white-space:pre-wrap">'+esc(f.content)+'</pre></details>':'')+
-  (f.preview?act('仅预览','filePreview'):'')+
-  (f.saved||f.pending?'<p>'+esc((f.saved?'已登记':'待恢复')+' · '+f.target+' · '+f.mode)+'</p>':
-   '<div class="row">'+select('target'+i,'目标实验',choices,f.target)+select('transfer'+i,'保存方式',['移动','复制','引用'],f.mode)+act('应用目标与方式','fileTarget')+'</div>'+
-   (f.upload?'<small>无法核验原路径。请选择复制并应用，保留源件。</small>':''))+
-  '<p class="warn">'+esc(f.error)+'</p><div class="row">'+
-  (f.content?act('整理记录','fileDraft')+act('创建模板','templateFile'):'')+
-  (f.saved?'':act(f.pending?'恢复保存':'保存附件','fileSave'))+act('选择打开程序','choose')+act('打开所在文件夹','folder')+
-  (f.pending?'':act('移除','detach'))+'</div></details>'
-}
-function recordMaterialDraft(context,response){
- if(!response.content)throw Error('无法提取内容')
- const target=response.target
- const citation='来源：'+response.name+' · SHA-256 '+response.digest
- form('整理记录 · '+context.project+' · '+target,'<small>'+esc(citation)+'</small><textarea rows="12" name="body">'+esc(response.content)+'</textarea>',async d=>{
-  if(!d.body.trim())throw Error('请核对草稿内容')
-  await openDoc('read',{project:context.project,eid:target})
-  if(doc?.project!==context.project||doc.experiment!==target||doc.readonly||writing)throw Error('目标记录不可编辑')
-  changed(doc.text+'\n\n'+d.body+'\n\n'+citation+'\n')
-  renderDoc()
- },'加入编辑草稿',true)
-}
 const assistantKey=()=>JSON.stringify([doc?.project||scope,doc?.experiment||''])
 function closeAssistant(){
  const pane=$('#assistant')
@@ -119,8 +65,8 @@ async function openAssistant(){
   if(panel==='settings'){
    settings.innerHTML=`<div class="row">${select('model','当前模型',[['','关闭模型'],...s.models],s.model)}${button('切换模型','model')}${button('新增模型','profile')}${button('测试连接','test')}</div>
    <div class="row">${select('session','历史会话',s.sessions,s.session)}${button('切换','select')}${input('title','会话名称',s.title)}${button('新建','create')}${s.session?button('重命名','rename')+button('删除','remove'):''}</div>
-   <div class="row">${select('mode','执行方式',['确认','自主'],s.mode)}${button('应用方式','mode')}${project?button('建议偏好','preferences'):''}${button('选择本机附件','attach')}也可拖入文件</div>
-   ${(s.materials||[]).map((f,i)=>materialCard(f,i,project,button)).join('')}
+   <div class="row">${select('mode','执行方式',['确认','自主'],s.mode)}${button('应用方式','mode')}${project?button('建议偏好','preferences'):''}${input('path','文本附件完整路径')}${button('添加附件','attach')}</div>
+   ${s.files.map((f,i)=>'<div>'+esc(f)+button('移除','detach:'+i)+'</div>').join('')}
    <div>允许远端使用　${s.permissions.map(([,v,on],i)=>button(esc(v)+(on?' · 允许':' · 仅本地'),'policy:'+i,on?'primary':'')).join(' ')}</div>`
   }
   if(panel==='profile')settings.innerHTML=input('url','服务根地址','http://127.0.0.1:11434/v1')+input('name','模型名称')+input('token','密钥（可留空）','','password','autocomplete="off"')+select('location','运行位置',['本地','远端'])+button('保存并启用','configure','primary')
@@ -128,7 +74,7 @@ async function openAssistant(){
   $('#chatLog').scrollTop=$('#chatLog').scrollHeight
 
  }
- async function run(action,index,upload){
+ async function run(action,index){
   if(busy||!root.isConnected)return
   const draft=$('#prompt')?.value??assistantDrafts.get(pane.dataset.key)??''
   if(['profile','remove','settings'].includes(action))return draw(action==='settings'&&$('#chatSettings').childElementCount?'':action,draft)
@@ -162,18 +108,7 @@ async function openAssistant(){
   else if(action==='model'||action==='select')a.key=field(action==='model'?'model':'session').value
   else if(action==='mode')a.value=field('mode').value
   else if(action==='policy'){const [key,,on]=state.permissions[index];a={key,allow:!on}}
-  else if(action==='attach'&&upload)a=upload
-  else if(['fileTarget','fileSave','fileDraft','filePreview','choose','folder','templateFile'].includes(action)){
-   const f=state.materials[index]
-   if(action==='templateFile')return templateMaterial(context.project,f)
-   if(f.upload&&!f.saved&&['choose','folder'].includes(action))throw Error('无法定位源件，请先复制到实验或使用本机选择')
-   a={id:f.id,target:field('target'+index)?.value??f.target,mode:field('transfer'+index)?.value??f.mode}
-   if(['choose','folder'].includes(action)){a.operation=action;action='fileOpen'}
-   if(action==='fileSave'){
-    if(!a.target||a.target!==f.target||a.mode!==f.mode)throw Error('请先应用目标实验和保存方式')
-    if(!confirm([project.name,context.project,a.target,a.mode,f.name].join(' · ')+'。确认保存附件？'))return
-   }
-  }
+  else if(action==='attach')a.path=field('path').value
   else if(action==='detach')a.index=Number(index)
   else if(action==='create'||action==='rename')a.title=field('title').value
   busy=true
@@ -182,13 +117,6 @@ async function openAssistant(){
   try{
    const response=await api('chat',{...context,session:state.session,action,...a})
    if(!root.isConnected)return
-   if(action==='filePreview'){
-    const url=URL.createObjectURL(new Blob([Uint8Array.from(atob(response.data),c=>c.charCodeAt(0))],{type:response.mime}))
-    pop('本机预览',response.mime==='application/pdf'?'<iframe width="100%" height="500" src="'+url+'"></iframe>':'<img style="max-width:100%" src="'+url+'" alt="浏览器不支持时请选择打开程序">')
-    modal.addEventListener('close',()=>URL.revokeObjectURL(url),{once:true})
-    return
-   }
-   if(action==='fileDraft')return recordMaterialDraft(context,response)
    if(response.proposal){
     packet=response
     display(planMarkup(packet,button,project))
@@ -222,19 +150,5 @@ async function openAssistant(){
  }
  root.onclick=e=>{const key=e.target.closest('[data-chat]')?.dataset.chat;if(key)run(...key.split(':')).catch(fail)}
  root.onkeydown=e=>{if(e.target.id==='prompt'&&e.key==='Enter'&&e.ctrlKey){e.preventDefault();run('send').catch(fail)}}
- pane.ondragover=e=>e.preventDefault()
- pane.ondrop=async e=>{
-  e.preventDefault()
-  for(const file of [...e.dataTransfer.files]){
-   try{
-    if(busy)throw Error('请等待当前操作完成后重试')
-    if(file.size>10000000)throw Error('文件过大，请用本机选择')
-    const bytes=new Uint8Array(await file.arrayBuffer())
-    let raw=''
-    for(let i=0;i<bytes.length;i+=32768)raw+=String.fromCharCode(...bytes.subarray(i,i+32768))
-    await run('attach',null,{name:file.name,data:btoa(raw)})
-   }catch(error){fail(error)}
-  }
- }
  await run('show')
 }

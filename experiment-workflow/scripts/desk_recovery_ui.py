@@ -27,7 +27,7 @@ class Recovery:
                     self.cfg['backup']=dict(folder=path,days=days,projects=[p.source_id() for p in self.selected()])
                     self.persist()
                 return
-            dest,m = B.snapshot(self.selected(),path,home=self.home)
+            dest,m = B.snapshot(self.selected(),path)
             messagebox.showinfo('快照有缺件' if m['missing'] else '已核验快照',str(dest)+'\n'+'\n'.join(m['missing']))
         elif i==2:
             self.cfg.pop('backup',None)
@@ -63,7 +63,7 @@ class Recovery:
                 projects = [p for p in self.projects if p.source_id() in settings['projects']]
                 if len(projects)!=len(settings['projects']):
                     raise C.SkillError('定时备份缺少已登记项目')
-                dest,m = B.snapshot(projects,settings['folder'],home=self.home)
+                dest,m = B.snapshot(projects,settings['folder'])
                 if m['missing']:
                     raise C.SkillError('快照缺件，请核对 '+str(dest))
                 B.prune(settings['folder'],projects,settings['days'])

@@ -119,28 +119,12 @@ class ChatPanel:
             self.refresh_chat()
 
     def attach_text(self):
-        import desk_files as F
-        files=(self.chat or {}).get('files',[])
-        if files:
-            i=choose(self,'附件',['添加本机资料']+[Path(f['path']).name for f in files])
-            if i is None:
-                return
-            if i:
-                f=files[i-1]
-                action=choose(self,'附件操作',['选择打开程序','打开所在文件夹'])
-                if action is not None:
-                    if f.get('upload') and not f.get('saved'):
-                        raise C.SkillError('暂存资料无法定位，请先保存副本')
-                    F.locate(Path(f['path']),f['hash'],('choose','folder')[action])
-                return
-        path = filedialog.askopenfilename()
+        path = filedialog.askopenfilename(filetypes=[('文本资料','*.txt *.md *.csv')])
         if not path:
             return
         self.ensure_chat()
-        item=F.material(path,self.space,self.space.partition('/')[2])
-        info=F.read_material(item)
-        messagebox.showinfo(Path(path).name,info['status']+' '+info.get('reason',''))
-        self.chat['files'].append(item)
+        fingerprint = C.sha256_file(Path(path))
+        self.chat['files'].append(dict(path=path,hash=fingerprint,source=[self.space,'file:'+fingerprint]))
         D.save(self.chat_file,self.chats)
 
     def privacy(self):
@@ -173,8 +157,7 @@ class ChatPanel:
         if model and text.startswith('/检索 '):
             projects = [p for p in self.projects if self.space=='global' or self.space.split('/')[0]==p.source_id()]
             snippets = Actions.fragments(projects,text[4:],self.policy,not model['local'])
-        import desk_files as F
-        _,skipped = A.send(model,F.model_files(self.chat,model,self.policy),text,self.policy,snippets)
+        _,skipped = A.send(model,self.chat,text,self.policy,snippets)
         D.save(self.chat_file,self.chats)
         self.prompt.delete('1.0','end')
         self.refresh_chat()

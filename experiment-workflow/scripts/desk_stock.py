@@ -48,40 +48,6 @@ def containers(p):
     return result
 
 
-REMOVED = ('discarded','invalid','disposed','removed')
-
-
-def available(obj):
-    return obj.get('status') not in REMOVED and obj.get('quantity') != 0
-
-
-def display_name(obj,kind='样本'):
-    name = str(obj.get('name') or '').strip()
-    if name:
-        return name
-    if kind!='样本':
-        return obj.get('product') or obj['id']
-    details = obj.get('details') or {}
-    parts = []
-    for keys in [('material_type','material','材料'),('source','sources','来源'),('group','分组')]:
-        for key in keys:
-            value = obj.get(key) or details.get(key)
-            if value:
-                parts.append('、'.join(map(str,value)) if isinstance(value,list) else str(value))
-                break
-    return ' · '.join(parts) or '材料待补充'
-
-
-def rename(p,sid,name):
-    with locked(p):
-        D.guard(p)
-        containers(p)
-        path = p.samples/(C.safe_id(sid)+'.md')
-        obj,body = C.read_md(path)
-        obj['name'] = name.strip()
-        C.write_md(path,obj,body)
-
-
 def alerts(obj,today=None):
     today = today or C.now_cn().date()
     quantity = obj.get('quantity')
@@ -201,7 +167,7 @@ def project_batch(p,order,lines,eid=None):
                 raise C.SkillError('缺少资料编号、批次或单位')
             obj = rows[key] = dict(id=sid,product=raw['product'],batch=raw['batch'],
                 unit=raw['unit'],quantity=None,history=[],location=raw.get('location',''),
-                details=raw.get('details',{}),name=raw.get('name',''),
+                details=raw.get('details',{}),name=raw.get('name',raw['product']),
                 low_threshold=amount(raw.get('low_threshold',0)),expiry=raw.get('expiry') or None)
             alerts(obj)
         if obj is None:
@@ -214,7 +180,7 @@ def project_batch(p,order,lines,eid=None):
                 raise C.SkillError('盘点需要数量和说明')
             after=q
         elif op in ('分装','取用','归还'):
-            if obj.get('status') in REMOVED:
+            if obj.get('status')=='discarded':
                 raise C.SkillError('容器已报废')
             if before is None or not q:
                 raise C.SkillError('余量未知或未指定正数')
@@ -254,7 +220,7 @@ def project_batch(p,order,lines,eid=None):
         obj['quantity']=after
         if op=='报废':
             obj['status']='discarded'
-        elif after is not None and op not in ('转移','关联') and obj.get('status') not in REMOVED:
+        elif after is not None and op not in ('转移','关联'):
             obj['status']='depleted' if not after else 'in_stock'
         if eid and eid not in obj.setdefault('experiments',[]):
             obj['experiments'].append(eid)

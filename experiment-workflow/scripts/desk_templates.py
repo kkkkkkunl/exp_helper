@@ -115,8 +115,7 @@ class Templates:
             candidate = dict(name=name,method=old['content'],layout=old.get('record_layout') or E.R.template_text(),
                              format=old['format'],expected_version=prior['version'],review={'issues':[]})
         if source=='draft':
-            paths = [path for path in (p.state/'template-drafts').glob('*.json')
-                     if D.read(path).get('kind', 'pair') == 'pair']
+            paths = list((p.state/'template-drafts').glob('*.json'))
             i = choose(self,'待审草稿',[str(D.read(f).get('name'))+' · '+f.stem[:8] for f in paths])
             if i is None:
                 return

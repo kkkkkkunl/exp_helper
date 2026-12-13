@@ -17,7 +17,6 @@ import _common as C
 
 PLAN_NAME = "库存变更清单.md"
 NEGATIVE_TYPES = {"consume", "deplete", "discard", "aliquot_out", "mixed_out"}
-REMOVED_STATUSES = {"discarded", "invalid", "disposed", "removed"}
 
 
 def _round(value: float) -> float:
@@ -116,9 +115,7 @@ def normalize(project: C.Project, exp_id: str, raw: dict, projection: dict) -> t
 
     if kind == 'adjust':
         new_unit, new_location = unit, raw.get('location') or location
-        new_status = status
-        if 'quantity' in raw and status not in REMOVED_STATUSES:
-            new_status = 'in_stock' if after > 0 else 'depleted'
+        new_status = status if 'quantity' not in raw else 'in_stock' if after > 0 else 'depleted'
     elif kind in ("create", "aliquot_in", "mixed_in") and current is None:
         if current is not None:
             raise C.SkillError(
@@ -139,7 +136,7 @@ def normalize(project: C.Project, exp_id: str, raw: dict, projection: dict) -> t
     else:
         if kind == "create":
             raise C.SkillError("已有起始量，不能再次 create")
-        if status in REMOVED_STATUSES:
+        if status == "discarded":
             raise C.SkillError("废弃样品不能直接恢复或取用，需单独核查")
         if current is None:
             raise C.SkillError(
@@ -419,10 +416,11 @@ def commit(project, exp_id, plan_hash=None, confirmed_by=None):
 @C.locked_stock
 
 def list_stock(project: C.Project) -> dict:
-    import desk_stock as stock
     rows = []
     for path, front, _ in C.iter_samples(project):
-        if not stock.available(front):
+        if str(front.get("status")) != "in_stock":
+            continue
+        if front.get("quantity") in (None, 0):
             continue
         concs = []
         for c in front.get("concentrations") or []:
@@ -432,7 +430,6 @@ def list_stock(project: C.Project) -> dict:
         rows.append(
             {
                 "id": front.get("id"),
-                "name": stock.display_name(front),
                 "treatment": front.get("treatment"),
                 "location": front.get("location"),
                 "quantity": front.get("quantity"),

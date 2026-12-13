@@ -287,7 +287,7 @@ class Editor:
         if s.get('files'):
             warning += '确认后按清单处理附件，移动会删除源文件。\n'+C.json_text(s['files'])
         if action=='final_results':
-            warning += '提交最终结果将保留当前执行状态。\n'
+            warning += '明确提交最终结果，满足库存和证据条件后自动归档。\n'
         if view['calculations'] or view['conditions'] or data.get('inventory_review'):
             warning += C.json_text([view['calculations'],view['conditions'],data.get('inventory_review')])
         if not review(self,'核对正式记录 · '+p.name,warning+view['record']):
@@ -299,7 +299,7 @@ class Editor:
         self.refresh()
         row = next(r for r in D.records(p) if r['eid']==receipt['experiment'])
         self.open_record(row)
-        self.status.configure(text=f"已保存 {row['eid']}  ·  库存 {receipt['inventory']}")
+        self.status.configure(text=f"已保存 {row['eid']}  ·  库存 {receipt['inventory']}  ·  "+('已归档' if receipt['archived'] else '未归档'))
 
     def guide(self,frame):
         import copy

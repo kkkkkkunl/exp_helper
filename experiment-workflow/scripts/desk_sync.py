@@ -43,21 +43,35 @@ def resume(p, row):
         D.guard(p)
         saved = D.read(W.state_path(p,eid))
         request = saved.get('archive_request') or {}
+        if saved.get('archived') or request.get('status') in ('done','cancelled'):
+            return
         state = W.peek_state(p,eid)
+        flags = saved.get('document_flags',{})
         if saved.get('experiment')!=eid or state['record'].get('stale'):
             return '请核对原件版本'
-        observed = state.get('document_flags',{})
         if W.changed(p,state['record']):
-            if 'transition' not in observed:
-                return '请核对外部修改'
-            text=(p.experiment_dir(eid)/C.RECORD_NAME).read_text(encoding='utf8')
-            previous=W.metadata.render(text,'in_progress' if observed['transition'] else 'completed',
-                                       observed.get('previous_at'))
-            if C.sha256_text(previous)!=state['record']['sha256']:
-                return '请核对外部修改'
-            W.save_state(p,eid,state)
+            # Only a known, reversible change of the checkbox may be adopted.
+            observed=state.get('document_flags',{})
+            if flags.get('last') is False and observed.get('transition') is True:
+                text=(p.experiment_dir(eid)/C.RECORD_NAME).read_text(encoding='utf8')
+                previous=W.metadata.render(text,'in_progress',observed.get('previous_at'))
+                if C.sha256_text(previous)==state['record']['sha256']:
+                    W.save_state(p,eid,state)
+                    W.maybe_archive(p,eid)
+                    return
+            return '请核对外部修改'
         if request.get('status')=='pending':
+            if request.get('source')=='checkbox' and flags.get('manual') is not True:
+                return '请核对手动授权'
             W.maybe_archive(p,eid)
+        elif (flags.get('manual') is True and flags.get('last') is True and
+              'before_manual_end' in saved['execution'] and not request and
+              not any(r.get('source')=='checkbox' for r in saved.get('archive_history',[]))):
+            state['document_flags']['transition'] = True
+            W.save_state(p,eid,state)
+            W.maybe_archive(p,eid)
+        elif not request:
+            return '请核对完成来源'
 
 
 def synchronize(desk):
@@ -67,7 +81,7 @@ def synchronize(desk):
             p = desk.project(key)
             D.guard(p)
             for row in D.records(p):
-                if row['completed'] is not None and not row['readonly']:
+                if row['completed'] is True and not row['readonly']:
                     try:
                         warnings[key,row['eid']] = resume(p,row)
                     except (OSError,RuntimeError,ValueError,KeyError) as exc:

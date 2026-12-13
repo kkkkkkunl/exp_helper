@@ -113,7 +113,7 @@ def retire(events,tasks,key):
         events[key]['cancelled']=True
 
 
-def arrange(p,tasks,events,data,warnings=None):
+def arrange(p,tasks,events,data):
     adding=data['op']=='add'
     kind=data.get('kind')
     if adding:
@@ -134,8 +134,6 @@ def arrange(p,tasks,events,data,warnings=None):
             raise C.SkillError('已完成事项不能重新排期')
     if not data.get('date'):
         if not adding:
-            if A.locked(events.get(t.get('event'),{})):
-                raise C.SkillError('日期已锁定，请先解锁')
             old=t.pop('event',None)
             t['unscheduled']=True
             t.pop('due',None)
@@ -160,7 +158,7 @@ def arrange(p,tasks,events,data,warnings=None):
     prev=events.get(key,{})
     if prev and key==old:
         delta=slot_start(slot)-slot_start(prev)
-        shift(events,tasks,key,delta,data.get('only',False),warnings,p)
+        shift(events,tasks,key,delta,data.get('only',False))
     item={k:v for k,v in prev.items() if k not in ('date','period','time','end')}
     item.update(slot,id=key,title=(t.get('group') if not split else '') or t['title'],
                 kind=prev.get('kind',kind or ('实验计划' if t.get('eid') or t.get('plan') else '待办')),
@@ -200,39 +198,23 @@ def slot_start(e):
                                   ('12:00' if e.get('period')=='下午' else '00:00')))
 
 
-def shift(events, tasks, uid, delta, only=False, warnings=None, project=None):
-    # One pass over agenda identities preserves current gaps even for shared steps.
+def shift(events, tasks, uid, delta, only=False):
     item = dict(events[uid])
-    if not delta:
-        return
-    scope = 'experiment' if item.get('experiment') else 'plan'
-    followups = None
     for key, e in events.items():
-        if e.get('cancelled') or not e.get('date'):
+        if e.get('cancelled'):
             continue
         if key != uid:
-            if (only and delta < timedelta() or not item.get(scope) or
-                    e.get(scope) != item[scope] or (scope=='plan' and e.get('experiment')) or
+            if (only and delta < timedelta() or not (item.get('experiment') or item.get('plan')) or
+                    (e.get('experiment') or e.get('plan')) != (item.get('experiment') or item.get('plan')) or
                     slot_start(e) < slot_start(item)):
                 continue
         group = [t for t in tasks.values() if t.get('event') == key or key in t.get('slots',{}).values()]
-        # Older stage events can have completion facts only in the workflow state.
-        if project and e.get('experiment') and e.get('stage') and followups is None:
-            followups=W.peek_state(project,e['experiment']).get('followups',{})
-        if (finished(e) or e.get('completed') or e.get('actual_date') or
-                (followups or {}).get(e.get('stage'),{}).get('completed') or
-                group and all(finished(t) or any(slot==key and t.get('samples',{}).get(sample) in ('完成','无效','废弃')
-                                           for sample,slot in t.get('slots',{}).items()) for t in group)):
+        if group and all(finished(t) or any(slot==key and t.get('samples',{}).get(sample) in ('完成','无效','废弃')
+                                           for sample,slot in t.get('slots',{}).items()) for t in group):
             if key == uid:
                 raise C.SkillError('已完成的步骤保留原日期')
             continue
         start=slot_start(e)+delta
-        if A.locked(e) and start.date().isoformat()!=e['date']:
-            if key==uid:
-                raise C.SkillError('日期已锁定，请先解锁')
-            if warnings is not None:
-                warnings.append(e['date']+' '+e.get('title',key)+' 日期已锁定，未联动')
-            continue
         e['date']=start.date().isoformat()
         if e.get('period'):
             e['period']='上午' if start.hour<12 else '下午'
@@ -299,13 +281,12 @@ def apply(p, data):
             raise C.SkillError('请先逐组核对或取消分组日程')
         if action in ('combine','join') and tasks[data['other']].get('slots'):
             raise C.SkillError('请先核对分组日程')
-        warnings=[]
-        if action=='terminate' or (uid and uid not in tasks and action not in ('move','cancel_event','lockDate')):
+        if action=='terminate' or (uid and uid not in tasks and action not in ('move','cancel_event')):
             for t in public(p,list(D.records(p)))['tasks']:
                 if t['id']==uid or (action=='terminate' and t.get('eid')==data['eid']):
                     tasks.setdefault(t['id'],t)
         if action in ('add','schedule'):
-            arrange(p,tasks,events,data,warnings)
+            arrange(p,tasks,events,data)
         elif action=='join':
             t=tasks[uid]
             other=tasks[data['other']]
@@ -338,13 +319,9 @@ def apply(p, data):
             for k in ('stage','entry','attempts','work'):
                 new.pop(k,None)
             tasks[new['id']]=new
-        elif action=='lockDate':
-            if type(data.get('locked')) is not bool or events[uid].get('cancelled'):
-                raise C.SkillError('请明确选择锁定或解锁有效日程')
-            events[uid]['locked']=data['locked']
         elif action=='move':
             delta = date.fromisoformat(data['date'])-date.fromisoformat(events[uid]['date'])
-            shift(events,tasks,uid,delta,data.get('only',False),warnings,p)
+            shift(events,tasks,uid,delta,data.get('only',False))
         elif action=='cancel_event':
             events[uid]['cancelled']=True
             for t in tasks.values():
@@ -441,4 +418,3 @@ def apply(p, data):
         writes[p.state/'agenda.json']=C.json_text(events)
         writes[p.state/'key-steps.json']=C.json_text(tasks)
         W.action_transaction(p,writes,deletes)
-        return warnings

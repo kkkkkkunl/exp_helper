@@ -22,7 +22,6 @@ import desk_calendar as A
 import desk_exchange as X
 import desk_records as E
 import desk_stock as K
-import desk_resources as R
 import desk_steps as S
 import desk_workspace as D
 import workflow as W
@@ -37,8 +36,7 @@ IMAGE = {'.jpg','.jpeg','.gif','.png','.webp','.bmp','.avif','.tif','.tiff'}
 def html(data=None):
     page = (ASSETS/'index.html').read_text(encoding='utf8')
     js = '\n'.join((ASSETS/f).read_text(encoding='utf8') for f in
-                   (['marked.js','editor.js','planning.js','dialog.js','connection.js',
-                     'resources.js','templates.js','app.js'] if data is None else ['connection.js','app.js']))
+                   (['marked.js','editor.js','planning.js','dialog.js','connection.js','app.js'] if data is None else ['connection.js','app.js']))
     return (page.replace('/*CSS*/',(ASSETS/'style.css').read_text(encoding='utf8'))
             .replace('/*CODE*/',js.replace('</script',r'<\/script'))
             .replace('/*SNAPSHOT*/',json.dumps(data,ensure_ascii=False,default=str).replace('<',r'\u003c')))
@@ -81,8 +79,8 @@ def signature(p):
 
 def compact(item):
     out={k:item[k] for k in ('name','id','root','alerts','stamp','asOf','resources') if k in item}
-    for field,keys in [('rows','eid title actual important completed updated uri obsidian path recent'),
-                       ('events','id title date period time end kind experiment plan status_label locked conflict'),
+    for field,keys in [('rows','eid title actual important completed archive_status updated uri obsidian path recent'),
+                       ('events','id title date period time end kind experiment plan status_label'),
                        ('tasks','id title due eid plan event done skipped cancelled status_label slots')]:
         out[field]=[{k:x.get(k) for k in keys.split()} for x in item.get(field,[])]
     if item.get('error'):
@@ -94,7 +92,7 @@ def compact(item):
 
 
 def describe(p,cfg):
-    rows=sorted(D.records(p), key=lambda r:(r['completed'] is True,-r['updated'],r['eid']))
+    rows=list(D.records(p))
     data=S.public(p,rows)
     for r in rows:
         file=Path(r['path'])
@@ -103,20 +101,16 @@ def describe(p,cfg):
                  recent=cfg.get('recent',{}).get(D.identity(p)+'/'+r['eid'],cfg.get('recent',{}).get(str(file),0)))
         for k in ('body','todo','root','samples','attachments'):
             r.pop(k,None)
-    alerts,stock,ledger=[],[],[]
+    alerts,stock=[],[]
     try:
         for (kind,sid),s in K.containers(p).items():
-            flags=K.alerts(s)
-            row=dict(kind=kind,id=sid,name=K.display_name(s,kind),qty=s.get('quantity'),
-                     uid=K.digest([str(K.roots(p)[kind].resolve()).casefold(),kind,sid]),
-                     manual=s.get('name',''),history=s.get('history',[]),active=K.available(s),
-                     status=s.get('status'),unit=s.get('unit',''),location=s.get('location',''),flags=flags)
-            ledger.append(row)
-            if not row['active']:
+            if s.get('status')=='discarded':
                 continue
-            stock.append(row)
+            flags=K.alerts(s)
+            stock.append(dict(kind=kind,id=sid,name=s.get('name') or sid,qty=s.get('quantity'),
+                              unit=s.get('unit',''),location=s.get('location',''),flags=flags))
             if flags!=['在库']:
-                alerts.append(dict(kind=kind,id=sid,label=row['name'],flags=flags,
+                alerts.append(dict(kind=kind,id=sid,label=s.get('name') or sid,flags=flags,
                                    uri=(K.roots(p)[kind]/(sid+'.md')).as_uri()))
     except (OSError,ValueError,RuntimeError,KeyError) as exc:
         data['stockError']=str(exc)
@@ -124,7 +118,7 @@ def describe(p,cfg):
         D.guard(p)
     except C.SkillError as exc:
         data['readonly']=str(exc)
-    return dict(data,name=p.name,id=D.identity(p),root=str(p.root),rows=rows,stock=stock,ledger=ledger,
+    return dict(data,name=p.name,id=D.identity(p),root=str(p.root),rows=rows,stock=stock,
                 asOf=C.now_cn().strftime('%Y-%m-%d %H:%M'),
                 resources={k:sum(s['kind']==k for s in stock) for k in K.KINDS},
                 templates=[t['name'] for t in p.cfg.get('method_templates',[]) if t.get('name')],alerts=alerts)
@@ -302,7 +296,6 @@ class Desk:
         if changed or export or not self.last:
             self.last=C.now_cn().strftime('%Y-%m-%d %H:%M')
         view=dict(projects=projects,at=self.last,default=self.open_mode(),
-                  calendarViews=self.cfg.get('calendarViews',{}),
                   layout=self.cfg.get('layout',{}),mode='desktop' if self.desktop else 'browser')
         if export or changed and self.page.is_file():
             if export and summary_only:
@@ -323,11 +316,6 @@ class Desk:
                     drafts.append(dict(id=s['id'],project=s['project'],eid=s['experiment'],time=file.stat().st_mtime))
             except (ValueError,OSError,KeyError):
                 pass
-        if not summary_only:
-            view['catalog']=R.snapshot(self.home,projects)
-            active=[s for s in view['catalog']['stock'] if s['active']]
-            counts={k:sum(s['kind']==k for s in active) for k in K.KINDS}
-            view['projects']=[dict(p,resources=counts) if not p.get('error') else p for p in projects]
         return dict(view,dir=self.cfg['dir'],drafts=drafts,auto=self.cfg.get('auto',False),
                     preferred=self.cfg.get('preferred','自动'),page=str(self.page))
 
@@ -400,11 +388,7 @@ class Desk:
                 if s.get('experiment'):
                     return self.document(p,dict(op='read',eid=s['experiment']))
             else:
-                if a.get('template'):
-                    import template_center
-                    s=template_center.fresh(p,a)
-                else:
-                    s=E.fresh(p)
+                s=E.fresh(p,a.get('template') or None)
             if a.get('title') and not re.search(r'^experiment_title:',s['text'],re.M):
                 s['text']=s['text'].replace('---\n','---\nexperiment_title: '+json.dumps(a['title'],ensure_ascii=False)+'\n',1)
         elif op=='read':
@@ -497,30 +481,6 @@ class Desk:
     def _dispatch(self,a):
         op=a['op']
         key=a.get('project')
-        if op=='templates':
-            import template_center
-            result=template_center.dispatch(self.project(key),a)
-            self.cache.pop(key,None)
-            return result
-        if op=='resource':
-            R.change(self,a)
-            self.cache.clear()
-            result=self.snapshot(self.page.exists())
-            if a['action']=='move':
-                result['calendarWarnings']=[x['title']+' · '+x['conflict']
-                    for x in result['catalog']['events'] if x.get('conflict')]
-            return result
-        if op=='recordFiles':
-            import desk_files as F
-            p=self.project(key)
-            eid=C.safe_id(a['eid'])
-            F.record_path(p,eid)
-            rows=D.read(F.index(p,eid),{})
-            visible={k:v for k,v in rows.items() if v.get('status')=='done'}
-            if a.get('operation'):
-                row=visible[a['id']]
-                F.locate(F.file_path(p,eid,row),row['sha256'],a['operation'])
-            return [[k,Path(v['source']).name,v['mode']] for k,v in visible.items()]
         if op=='chat':
             import desk_dialog
             result=desk_dialog.dispatch(self,a)
@@ -535,13 +495,7 @@ class Desk:
             return desk_sync.synchronize(self)
         if op=='list':
             return self.snapshot()
-        calendar_warnings=[]
         if op=='prefs':
-            if 'calendarView' in a:
-                surface,mode=a['calendarView']
-                if surface not in ('工作台','实验日历') or mode not in ('日','周','月'):
-                    raise C.SkillError('日历视图无效')
-                self.cfg.setdefault('calendarViews',{})[surface]=mode
             if 'default' in a:
                 self.cfg['explicitDefault']=True
             for k in ('layout','auto','preferred','default'):
@@ -661,12 +615,9 @@ class Desk:
                 plan=K.preview(p,uuid.uuid4().hex,[a['line']])
                 K.commit(p,plan,plan['hash'])
             else:
-                calendar_warnings=S.apply(p,a)
+                S.apply(p,a)
         self.cache.clear()
-        result=self.snapshot(self.page.exists() or op=='prefs')
-        if calendar_warnings:
-            result['calendarWarnings']=calendar_warnings
-        return result
+        return self.snapshot(self.page.exists() or op=='prefs')
 
 
 def serve(desk,show=True,broker=None):

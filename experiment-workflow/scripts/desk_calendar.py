@@ -14,10 +14,6 @@ def items(p):
     return D.read(p.state/'agenda.json',{})
 
 
-def locked(item):
-    return item.get('locked') is True
-
-
 def window(day,mode):
     if mode=='月':
         return [d for week in calendar.Calendar().monthdatescalendar(day.year,day.month) for d in week]
@@ -60,8 +56,6 @@ def put(p,title,kind,slot,previous=None,experiment=None,stage=None,key=None):
         D.guard(p)
         all_items = items(p)
         current = all_items.get(uid,{})
-        if locked(current) and fields['date'] != current['date']:
-            raise C.SkillError('日期已锁定，请先解锁')
         item = {k:v for k,v in previous.items() if k not in ('date','period','time','end','timezone')}
         item.update(fields,id=uid,title=title.strip(),kind=kind,calendar=D.identity(p),time_source='manual',
                     experiment=experiment or previous.get('experiment'),stage=stage or previous.get('stage'))
@@ -69,9 +63,6 @@ def put(p,title,kind,slot,previous=None,experiment=None,stage=None,key=None):
             return current
         if current!=previous:
             raise C.SkillError('排期已变化，请刷新')
-        if current:
-            import desk_steps as S
-            S.shift(all_items,S.load(p),uid,S.slot_start(fields)-S.slot_start(current),project=p)
         item['sync'] = 'pending'
         all_items[uid] = item
         D.save(p.state/'agenda.json',all_items)
@@ -162,8 +153,6 @@ def request(p,uid,decision=None):
             remote = item.get('checked')
             if remote:
                 previous = item.get('baseline')
-                if locked(item) and remote['date'] != local['date'] and decision != 'local':
-                    return {'status':'conflict','remote':remote,'local':local,'locked':True}
                 if remote!=local and remote!=previous and local!=previous and decision not in ('remote','local'):
                     return {'status':'conflict','remote':remote,'local':local}
                 if remote==local or decision=='remote' or (local==previous and decision!='local'):

@@ -186,6 +186,9 @@ def records(p):
                    kind=props.get('type') or state.get('experiment_type') or '',
                    samples=str(props.get('samples', '')) + str(list(state.get('stage_progress', {}))),
                    completed=flags[0], important=flags[1], warning=warning, readonly=issue,
+                   archive_status=('已归档' if state.get('archived') else
+                       '待归档' if (state.get('archive_request') or {}).get('status')=='pending' else ''),
+                   archive_reason=(state.get('archive_request') or {}).get('reason'),
                    todo=list(state.get('followups', {}).values()),
                    body=text, attachments=[f.name for f in (path.parent / C.ATTACH_DIR).rglob('*') if f.is_file()])
 
@@ -229,8 +232,8 @@ def search(db, query='', today=None, **filters):
             rows = [r for r in rows if r['actual'] >= start and (key != 'days' or r['actual'] <= today.isoformat())]
         if key == 'end':
             rows = [r for r in rows if r['actual'] and r['actual'] <= value]
-    return sorted(rows, key=lambda r: (r['completed'] is not True, r['important'] is True if filters.get('sort') == '重要' else False,
-                  r['updated'] if filters.get('sort') != '实际日期' else r['actual'], r['eid']), reverse=True)
+    return sorted(rows, key=lambda r: (r['important'] is True if filters.get('sort') == '重要' else False,
+                  r['updated'] if filters.get('sort') == '更新' else r['actual'], r['eid']), reverse=True)
 
 
 def locate(path, mode):

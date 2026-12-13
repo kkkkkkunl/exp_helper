@@ -19,14 +19,14 @@ function planMarkup(packet,button,project){
  const rows=v.rows.map((x,i)=>{
   const enabled=x.ref&&!x.review&&(x.link||x.reason!=='保留原安排')
   const choose=x.matches?select('link'+i,'关联日程',[['','暂缓'],['new','另建'],...x.matches.map(m=>[m.id,[m.title,m.experiment||m.plan,m.samples.join('、'),timing(m.time)].filter(Boolean).join(' · ')])]):
-    enabled?check('row'+i,['采用',x.late?'允许逾期':'',x.alternate?'接受替代':''].filter(Boolean).join(' · '),x.selected):''
+    enabled?check('row'+i,[x.manual?'允许移动手工安排':'采用',x.late?'允许逾期':'',x.alternate?'接受替代':''].filter(Boolean).join(' · '),x.selected):''
   return `<tr><td>${esc(x.title)}<br>${esc(x.scope?.join('、'))}</td><td>${esc(timing(x.original))}<br>${esc(timing(x.proposed))}</td>
    <td>${esc([x.review,x.reason,x.risk,x.verify?.length?'前置待核实 · '+x.verify.map(step).join('、'):'',basis(x.basis)].filter(Boolean).join(' · '))}</td><td>${choose}</td></tr>`
  }).join('')
  const suggestions=v.suggestions.map((x,i)=>`<div class="item"><div class="grow">${esc(x.title)}<br><small>${esc(basis(x.basis))}</small></div>${x.attached_to?'并入 '+esc(step(x.attached_to)):check('suggest'+i,'采纳',x.selected||x.decision==='review')+select('pref'+i,'未采纳时',[['reject','本实验不再建议'],['skip','仅本次跳过'],['long','本项目同方法不再建议']],x.decision)}</div>`).join('')
  const detail=(title,body,open=false)=>`<details ${open?'open':''}><summary>${esc(title)}</summary>${body}</details>`
  const kind={complete:'完成报告',partial:'部分进度',plan:'计划意图',change:'调整方案',delay:'延期',backfill:'补录',value:'补充数值',resume:'续接'}
- const deltas=v.rows.filter(x=>x.selected||x.risk||x.review).map(x=>x.title+' · '+(x.selected?timing(x.proposed):x.review||x.risk||'待授权'))
+ const deltas=v.rows.filter(x=>x.selected||x.risk||x.review||x.manual).map(x=>x.title+' · '+(x.selected?timing(x.proposed):x.review||x.risk||'待授权'))
  return (differences?'<b class="warn">内容已变化，需重新确认</b>'+pretty(differences):'')+
  `<h2>下一步　${esc(v.next?.title||'核对剩余事项')}</h2><p>${esc(v.next?timing(v.next.proposed):'')}　${esc(v.coverage)} · ${esc(v.timezone)}</p>
  <p>${esc(kind[v.kind])} · ${esc(v.owner)}<br>${esc([v.actual_date,v.fact||r.raw_input].filter(Boolean).join(' '))}</p>
@@ -55,7 +55,7 @@ function planChanges(packet,field){
   if(field('link'+i))r.links[x.ref]=field('link'+i).value
   const box=field('row'+i)
   if(!box)return
-  for(const [key,needed] of [['late',x.late],['alternate',x.alternate]])if(needed)set(key,x.ref,box.checked)
+  for(const [key,needed] of [['move',x.manual],['late',x.late],['alternate',x.alternate]])if(needed)set(key,x.ref,box.checked)
   set('omit',x.ref,!box.checked)
  })
  return r

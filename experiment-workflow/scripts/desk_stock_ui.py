@@ -83,15 +83,13 @@ class Stock:
             tree.delete(*tree.get_children())
             displayed.clear()
             for (k,sid),x in K.containers(p).items():
-                if k!=kind or (not K.available(x) and selector.get()!='耗尽'):
-                    continue
-                if self.query.get().casefold() not in (K.display_name(x,k)+C.json_text(x)).casefold():
+                if k!=kind or self.query.get().casefold() not in C.json_text(x).casefold():
                     continue
                 flags = K.alerts(x)
                 if selector.current() and selector.get() not in flags:
                     continue
                 qty = '未知' if x.get('quantity') is None else str(x['quantity'])+' '+str(x.get('unit',''))
-                tree.insert('','end',iid=str(len(displayed)),values=(sid,K.display_name(x,k),x.get('product',''),
+                tree.insert('','end',iid=str(len(displayed)),values=(sid,x.get('name',''),x.get('product',''),
                     x.get('batch',''),qty,x.get('location') or '未定位',' · '.join(flags)))
                 displayed.append(x)
             total.configure(text=f'{len(displayed)} 个容器   ·   按单位汇总 '+str(K.totals(displayed)))
@@ -128,7 +126,7 @@ class Stock:
         plan = K.preview(p,uuid.uuid4().hex,lines,eid)
         if review(self,'核对容器、单位及前后余额',C.json_text(plan)):
             receipt = K.commit(p,plan,plan['hash'])
-            if eid and messagebox.askyesno('本轮库存核查','本轮所有实际用量是否均已核对？'):
+            if eid and messagebox.askyesno('本轮库存核查','本轮所有实际用量是否均已核对？确认后符合条件的最终结果会自动归档。'):
                 K.confirm_review(p,eid,receipt['order'])
             messagebox.showinfo('库存已提交',receipt['order'])
             self.refresh()
@@ -174,7 +172,7 @@ class Stock:
             return
         lines = []
         while True:
-            options = [(key,x) for key,x in K.containers(p).items() if K.available(x)]
+            options = list(K.containers(p).items())
             j = choose(self,'实际取用容器',[k+' '+sid+' '+str(x.get('quantity'))+' '+str(x.get('unit')) for (k,sid),x in options])
             if j is None:
                 return

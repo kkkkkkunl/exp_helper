@@ -111,13 +111,7 @@ def template_for(p, draft, state):
                 raise C.SkillError('会话配套记录模板校验失败')
             R.render('pending-experiment', template=template)
         return template
-    selected = T.select(p, draft.get('template'), draft.get('template_version'),
-                        record_ref=draft.get('record_ref'), field_actions=draft.get('field_actions'),
-                        generic_record=draft.get('generic_record', False))
-    if selected and 'record_layout' not in selected:
-        import template_center
-        selected = template_center.choose(p, selected, None)
-    return selected
+    return T.select(p, draft.get('template'), draft.get('template_version'))
 
 
 def _stages(template): return {s['id']: s for s in ((template or {}).get('data') or {}).get('stages', [])}
@@ -470,9 +464,7 @@ def _results(p, draft, state, record, eid):
         scope = draft.get('result_scope') or list(state['result_tasks'])
         if set(state['result_tasks']) - set(scope): raise C.SkillError('已有请求结果尚在范围外，需先明确处理，不能静默丢弃')
         complete = bool(scope) and all(state['result_tasks'].get(k, {}).get('status') == 'completed' for k in scope)
-        prior = state.get('archive_request')
-        if prior:
-            state.setdefault('archive_history', []).append(prior)
+        state['execution'] = {'status': 'ended' if complete else 'collecting_results', 'request_id': draft['action_id'], 'scope': scope}
         state['archive_request'] = {'status': 'pending', 'request_id': draft['action_id'], 'scope': scope,
                                     'reason': None if complete else '结果范围或必要信息待补'}
     return record
@@ -610,6 +602,8 @@ def preview(p, draft):
     elif old_record.is_file(): state['important'] = W.metadata.importance(old_record.read_text(encoding='utf-8'))
     status, at = W.document_properties(state, old_record.read_text(encoding='utf-8')
                                        if old_record.is_file() else None, draft.get('completed'))
+    if draft.get('completed') and 'completed_date' in W.metadata.blocks(W.metadata.split(text)[0])[1] and 'meta-bind-button' in text:
+        at=state['document_flags']['at']=None
     text = W.metadata.render(text, status, at, previous=old_record.read_text(encoding='utf-8') if old_record.is_file() else None,
                              important=state.get('important'))
     previous=old_record.read_text(encoding='utf-8') if not is_new else None
@@ -631,7 +625,6 @@ def preview(p, draft):
     token = digest({'draft': input_draft, 'state': state_before, 'record': C.sha256_file(old_record) if old_record.is_file() else None,
                     'samples': sample_hashes, 'template': (template or {}).get('sha256'),
                     'record_layout': (template or {}).get('record_layout_sha256'),
-                    'record_ref': (template or {}).get('record_ref'),
                     'inventory': inventory_plan['hash'] if inventory_plan else None,
                     'skill': (computed['package'] or {}).get('sha256'), 'calculations': state['calculations']})
     stage_prompts = prompts(state, template, sample_data) if template and template['format'] == 'staged' else []
@@ -692,24 +685,14 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None, *, planning_
     registry[request_id] = source_entry
     if not any(x['request_id'] == request_id for x in state['inputs']):
         state['inputs'].append({'request_id': request_id, 'path': W.stored_path(p, raw_path), 'sha256': source_entry['sha256']})
-    # A metadata-only editor save does not start a new inventory review.
-    flags = state['document_flags']
-    only_choice = (draft.get('experiment') and 'completed' in draft and draft['action'] == 'confirm'
-                   and not any(draft.get(k) for k in ('inventory_items', 'inventory_review', 'operations',
-                               'desktop_files', 'results', 'calculations', 'calculation_links'))
-                   and text == W.metadata.render(
-                       (p.experiment_dir(eid) / C.RECORD_NAME).read_text(encoding='utf-8'),
-                       'completed' if flags['last'] else 'in_progress', flags['at'],
-                       important=state.get('important')))
-    if not only_choice:
-        state['record_round'] += 1
+    state['record_round'] += 1
     if draft.get('inventory_items'):
         state['inventory'] = 'required'
         plan_path = I.plan_path(p, eid)
         state['inventory_previous_plan'] = C.sha256_file(plan_path) if plan_path.exists() else None
     elif (draft.get('inventory_review') or {}).get('mode') == 'none' and draft['inventory_review'].get('reason'):
         state.update(inventory='none', inventory_reason=draft['inventory_review']['reason'], inventory_review_round=state['record_round'])
-    elif not only_choice and not ((draft.get('calculations') or draft.get('calculation_links')) and
+    elif not ((draft.get('calculations') or draft.get('calculation_links')) and
               draft['action'] != 'final_results' and
               not any(draft.get(key) for key in ('operations', 'method_operations', 'method_text',
                                                 'actual_values', 'results', 'inventory_review'))):
@@ -734,7 +717,7 @@ def save(p, draft, preview_hash, confirmed_by, inventory_hash=None, *, planning_
         import desk_steps
         writes.update(desk_steps.bind_plan(p,agenda,draft['agenda_id'],eid))
     writes.update(Delivery.first_save_writes(p, eid, prepared['_preparation_deliveries']))
-    W.finish_choice(state)
+    W.submit_checked_record(p,eid,state,text,writes,explicit=draft['action']=='final_results')
     writes.update({raw_path: draft['raw_input'], target: text, W.state_path(p, eid): C.json_text(state),
                    registry_path: C.json_text(registry), path: C.json_text(receipt)})
     manifest = p.experiment_dir(eid) / '归档清单.json'

@@ -138,8 +138,6 @@ def prepare(p, eid, fid, schedule=None):
     zone=p.cfg.get('timezone','Asia/Shanghai')
     current={k:previous[k] for k in ('date','time','end','period') if k in previous} or item.get('schedule',{})
     if schedule:
-        if A.locked(previous) and schedule.get('date',previous['date'])!=previous['date']:
-            return dict(status='needs_review',reason='日期已锁定，请先解锁',schedule=current)
         if schedule.get('period') or schedule.get('time'):
             if current.get('period') and schedule.get('time') and schedule.get('convert') is not True:
                 return dict(status='needs_review',reason='需要用户同意将半天转换为具体时段')

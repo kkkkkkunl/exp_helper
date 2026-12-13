@@ -18,7 +18,7 @@ import workflow as W
 import record_history as H
 
 
-def scope(projects,level='完整备份',selected=(),*,home=None):
+def scope(projects,level='完整备份',selected=()):
     if level not in ('完整备份','实验资料','记录'):
         raise C.SkillError('未知范围')
     sources,missing,roots = {},[],{}
@@ -35,28 +35,12 @@ def scope(projects,level='完整备份',selected=(),*,home=None):
                 continue
             key = prefix if folder.is_file() else prefix+'/'+f.relative_to(folder).as_posix()
             sources[key]=f
-    if level=='完整备份' and home is not None:
-        resources = Path(home)/'resources.json'
-        if resources.exists():
-            roots['shared/workspace'] = str(home)
-            collect(resources,'shared/workspace/resources.json')
     for p in projects:
         D.guard(p)
         pid = p.source_id()
         base = 'projects/'+pid
         roots[base]=str(p.root)
         if level=='完整备份':
-            if p.cfg.get('template_index'):
-                import template_center as T
-                try:
-                    db=T.index(p)
-                    for record in db['records']:
-                        T.read_record(p,db,T.identity(record))
-                    for method in db['methods']:
-                        if method.get('default'):
-                            T.lookup(db['records'],method['default'])
-                except (OSError,ValueError,KeyError,TypeError,C.SkillError) as exc:
-                    missing.append(base+' 模板关联校验失败 '+str(exc))
             for path in (p.root/C.CONFIG_NAME,p.state,p.experiments,p.root/'history',p.root/'templates'):
                 if path.exists():
                     collect(path,base+'/'+path.name)
@@ -146,12 +130,12 @@ def verify(path):
     return manifest
 
 
-def snapshot(projects,folder,level='完整备份',selected=(),*,home=None):
+def snapshot(projects,folder,level='完整备份',selected=()):
     folder = Path(folder).resolve()
     for p in projects:
         if any(folder.is_relative_to(x) for x in [p.root,*K.paths(p).values()]):
             raise C.SkillError('请选择独立于项目和库存的备份目录')
-    sources,missing,roots = scope(projects,level,selected,home=home)
+    sources,missing,roots = scope(projects,level,selected)
     folder.mkdir(parents=True,exist_ok=True)
     dest = folder/('ExpDesk-'+C.now_cn().strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:8]+'.zip')
     tmp = dest.with_suffix('.partial')

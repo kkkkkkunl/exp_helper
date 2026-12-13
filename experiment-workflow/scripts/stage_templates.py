@@ -100,8 +100,7 @@ def load(p, config):
             'sha256': C.sha256_text(content), 'content': content, 'data': data}
 
 
-def select(p, name=None, version=None, *, record_ref=None, field_actions=None, generic_record=False):
-    import template_center as M
+def select(p, name=None, version=None):
     config = p.template_by_name(name) if name else p.default_template()
     if not config:
         if p.cfg.get('method_templates'): raise C.SkillError('需要明确选择模板')
@@ -121,32 +120,7 @@ def select(p, name=None, version=None, *, record_ref=None, field_actions=None, g
         config = json.loads(manifest.read_text(encoding='utf-8'))
         if config.get('name') != name or str(config.get('version')) != str(version):
             raise C.SkillError('所选方法版本登记不一致')
-    if p.cfg.get('template_index'):
-        db = M.index(p)
-        item = next((x for x in db['methods'] if M.identity(x) == M.identity(config)), None)
-        if item:
-            config = dict(config)
-            config.pop('record_layout', None)
-            config.pop('record_layout_sha256', None)
-            record_ref = record_ref or item['default']
-        elif config.get('method_hash'):
-            raise C.SkillError('模板版本尚未发布')
-    elif config.get('method_hash'):
-        raise C.SkillError('模板版本尚未发布')
-    if generic_record or record_ref:
-        config = dict(config)
-        config.pop('record_layout', None)
-        config.pop('record_layout_sha256', None)
-    template = load(p, config)
-    if config.get('method_hash') and template['sha256'] != config['method_hash']:
-        raise C.SkillError('方法模板校验失败')
-    if generic_record:
-        return M.choose(p, template, None, field_actions)
-    if record_ref or field_actions:
-        return M.choose(p, template, record_ref or (M.identity(config) if 'record_layout' in config else None), field_actions)
-    if 'record_layout' in template:
-        template['record_ref'] = M.identity(config)
-    return template
+    return load(p, config)
 
 
 def freeze(p, eid, template):
@@ -154,8 +128,6 @@ def freeze(p, eid, template):
     key = template['sha256']
     if template.get('record_layout_sha256'):
         key = C.sha256_text(key + template['record_layout_sha256'])
-    if 'record_ref' in template:
-        key = C.sha256_text(json.dumps(template, sort_keys=True))
     path = p.experiment_dir(eid) / C.STATE_DIR / 'templates' / (key + '.json')
     if path.exists():
         if json.loads(path.read_text(encoding='utf-8')) != template:
@@ -264,25 +236,9 @@ def upgrade_preview(state, old, new, stage_map, step_map):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--project', required=True); parser.add_argument('--name'); parser.add_argument('--version')
-    parser.add_argument('--record-name', help='仅本次使用的记录模板')
-    parser.add_argument('--record-version', help='仅本次使用的记录模板版本')
-    parser.add_argument('--generic-record', action='store_true', help='仅本次明确使用通用记录模板')
-    parser.add_argument('--field-actions', type=json.loads, help='本次栏目处理 JSON，值为 add、ignore 或 map:栏目')
-    parser.add_argument('--list-templates', action='store_true', help='查看两类版本、默认配对与修改历史')
     args = parser.parse_args()
     try:
-        import template_center as M
-        p = C.Project(args.project)
-        if args.list_templates:
-            db = M.index(p)
-            C.ok(**{k: db[k] for k in ('methods','records','history')})
-            return
-        if bool(args.record_name) != bool(args.record_version):
-            raise C.SkillError('本次换表须同时指定名称和版本')
-        key = M.ref(args.record_name, args.record_version) if args.record_name else None
-        selected = select(p, args.name, args.version, record_ref=key, field_actions=args.field_actions,
-                          generic_record=args.generic_record)
-        C.ok(template=selected, compatibility=M.difference(selected, selected.get('record_layout', M.R.template_text())) if selected else None)
+        p = C.Project(args.project); C.ok(template=select(p, args.name, args.version))
     except (C.SkillError, ValueError, OSError) as exc: C.die(str(exc), code='template_error')
 
 

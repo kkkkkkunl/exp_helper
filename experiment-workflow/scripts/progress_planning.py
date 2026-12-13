@@ -430,10 +430,6 @@ def finish_calendar(p,data,action):
     for k,e in receipt['events'].items():
         if actual.get(k)==e:
             continue
-        current = actual.get(k) or {}
-        if A.locked(current) and L.times(current)!=L.times(e):
-            conflicts.append(dict(id=k,reason='日期已锁定，请重新核对改期',current=L.times(current)))
-            continue
         if actual.get(k)!=receipt['originals'][k]:
             conflicts.append(dict(id=k,reason='原事项已变化或结果待核对',current=L.times(actual.get(k,{}))))
             continue

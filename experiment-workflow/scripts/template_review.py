@@ -98,9 +98,6 @@ def preview(root, candidate, staged):
     if not steps and not any(item['kind'] == 'missing_step' for item in issues):
         raise C.SkillError('方法没有操作步骤，须列明步骤缺项并由用户确认')
     payload = {key: candidate.get(key) for key in ('name', 'method', 'layout', 'format', 'expected_version')}
-    for key in ('kind', 'source', 'layout_name', 'expected_layout_version', 'expected_revision'):
-        if key in candidate:
-            payload[key] = candidate[key]
     payload.update(project=str(root), issues=issues)
     return {'candidate_hash': C.sha256_text(C.json_text(payload)),
             'confirmable': supplements + [item for item in issues if item['kind'] != 'blocking'],
