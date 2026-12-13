@@ -2,13 +2,40 @@
 
 在 **Codex** 中使用 **`$exp`** 开始或继续实验。选定方法后，助手先展示准备清单，再按步骤收集实际操作、计算拟用量和预览记录。确认保存后，可凭实验编号补录、续接或提交最终结果。已有方法资料需要做成可复用模板时，在消息中输入 **`/expmodel`** 并附上来源文件。
 
-## Labfolio 实验工作台
+## 两种工作模式与快速安装
 
-**Windows 桌面版**可从安装快捷方式或解压后的 `ExperimentDesk.exe` 启动。源码版在仓库根运行 `py -3.9 -B experiment-workflow/scripts/desktop.py`。进入 HTML 首页后，在“设置”中打开已有项目或新建项目。
+### 模式一　Labfolio 桌面工作台
+
+适合在 **Windows x64** 上浏览记录、编辑文件和查看进度。**Labfolio 1.3.0** 已包含运行环境，日常离线查阅无需配置模型。以下两种安装方式任选一种。
+
+1. **安装版**适合固定电脑。下载 [ExperimentDesk-setup.exe](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.3.0/ExperimentDesk-setup.exe)，运行安装程序，选择安装位置，从桌面快捷方式启动。
+2. **便携版**适合免安装使用。下载 [ExperimentDesk-portable.zip](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.3.0/ExperimentDesk-portable.zip)，完整解压到独立文件夹，再运行 `ExperimentDesk.exe`。
+
+### 建议的首次使用流程
+
+1. 在**设置**中创建一个演练项目，或打开含 `experiment-project.yaml` 的已有项目。将项目和备份放在程序目录之外。
+2. 用一份示例记录练习。先在阅读器中打开文件，标记重要内容，再编辑并保存。重新打开文件，核对改动。
+3. 在进度视图中查看待办，完成一项后勾选并核对进度。需要跨天继续时，记录下一步和计划日期。
+4. 如需在 **Codex** 中继续，按下方步骤为同一项目注册技能。已有配置可跳过初始化。
 
 **安装版、便携版和 Skill** 共用桌面上的 **实验工作台.html**。首次允许当前用户登录连接并核对浏览器配对码后，双击文件即可进入内置阅读器，修改原件、勾选重要或完成，并与 AI 助手同屏工作。连接不可用时只显示摘要。详见[启动与恢复说明](experiment-workflow/references/desktop-guide.md)。
 
-## 快速上手
+### 模式二　Codex 对话式工作流
+
+适合用 **`$exp`** 逐步记录、暂停和续接实验，或用 **`/expmodel`** 从资料生成模板。准备好 **Codex**、**Git** 和 **Python 3.9 及以上版本**。在 **PowerShell** 中执行以下命令，按需修改项目路径。已有源码时可直接进入仓库根目录。
+
+```powershell
+git clone https://github.com/kkkkkkunl/exp_helper.git
+Set-Location exp_helper
+$experimentProject = 'D:/lab/my-experiment-project'
+New-Item -ItemType Directory -Force -Path $experimentProject | Out-Null
+py -3 -B experiment-workflow/scripts/install.py --project $experimentProject --host-only
+py -3 -B experiment-workflow/scripts/install.py --project $experimentProject --init-only
+```
+
+在 Codex 中打开 **`$experimentProject` 指向的实验项目目录**，输入 `$exp` 核对入口。上述命令使用主分支源码，桌面端源码目前为 **1.4.0-rc.1**。需要 1.3.0 桌面版时，请使用上方两个发行包。
+
+## Codex 快速上手
 
 在 Codex 中打开已初始化的实验项目，发送第一条消息时选中 **`$exp`**。以下用模拟样品演练，每个代码块单独发送。首次保存后，用助手返回的**实验编号**替换后续消息中的 `<实验编号>`。
 
