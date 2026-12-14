@@ -377,14 +377,14 @@ Excluded 孔不参与有效均值；不得因为差值不合格而静默删孔�
 
 ### 项目规则与计算依据
 
-1. **[D1] qPCR 设计访谈**：[qPCR技能设计访谈.md](../../docs/qPCR技能设计访谈.md)。仅将用户原始要求及第一、二轮明确选择作为已确认规则；“拟实施完整方案”不因此整体转为已确认或已实现。
-2. **[A1] 共同校准决策**：[ADR 0008](../../docs/adr/0008-qpcr-calibration-preserves-biological-variation.md)。
-3. **[G1] 领域术语**：[GLOSSARY.md](../../docs/GLOSSARY.md)。
+1. **[D1] qPCR 设计访谈**：qPCR技能设计访谈.md（内部资料）。仅将用户原始要求及第一、二轮明确选择作为已确认规则；“拟实施完整方案”不因此整体转为已确认或已实现。
+2. **[A1] 共同校准决策**：ADR 0008（内部资料）。
+3. **[G1] 领域术语**：GLOSSARY.md（内部资料）。
 4. **[W1] 主 workflow**：[SKILL.md](../SKILL.md)。
 5. **[W2] 阶段交互与模板规范**：[stage-record-module.md](../references/stage-record-module.md)、[stage-template-rules.md](../references/stage-template-rules.md)。
 6. **[W3] 分析与结果边界**：[result-module.md](../references/result-module.md)。
 7. **[L1] 方法文献**：Livak KJ, Schmittgen TD. *Methods*. 2001;25(4):402–408. DOI：[10.1006/meth.2001.1262](https://doi.org/10.1006/meth.2001.1262)，已核对 [PubMed 书目与摘要](https://pubmed.ncbi.nlm.nih.gov/11846609/)。项目 QC 阈值和默认内参不是该论文规定。
-8. **模板重建来源**：用户提供的 `F:/实验文件/实验记录/80_Templates/qPCR.md`；本轮确认“Markdown 中嵌入 YAML”“保留三级 mix”，补充限定“只用于细胞 qPCR”。重建日期：**2026-11-04**。未覆盖原文件。
+8. **模板重建来源**：用户提供的 `qPCR.md`；本轮确认“Markdown 中嵌入 YAML”“保留三级 mix”，补充限定“只用于细胞 qPCR”。重建日期：**2026-11-04**。未覆盖原文件。
 9. **[L2] 报告透明性参考**：Bustin SA, et al. MIQE 2.0. *Clinical Chemistry*. 2025;71(6):634–651. DOI：[10.1093/clinchem/hvaf043](https://academic.oup.com/clinchem/article/71/6/634/8119148)。用于报告字段与可追溯性核对；引用指南不表示本模板或某次实验已经满足全部要求。
 
 ## 附录一：专业技能计算交接

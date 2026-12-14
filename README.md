@@ -118,7 +118,7 @@ py -3.9 -B experiment-workflow/scripts/install.py --project $experimentProject -
 
 在目标项目的新对话中选中 `$exp`，说明你要开始的实验、选定的方法或方案，以及已有样品。同一对话已进入工作流后，可以直接发送后续消息。
 
-首次开始时，助手先按已选方案列出**实验前准备清单**，涵盖本次计划中的试剂、耗材和样品，再给出第一步提示。按[现行设计](docs/工作台体验设计访谈.md#跨规范最终裁决)，选定方法后自动取默认记录表，无默认时取通用表。可为本次实验换表，首次正式保存固定两类版本。以下修订描述目标行为，旧版能力以对应验收报告为准。见 [实验前准备清单](experiment-workflow/references/preparation-checklist.md) 和 [阶段记录说明](experiment-workflow/references/stage-record-module.md)。
+首次开始时，助手先按已选方案列出**实验前准备清单**，涵盖本次计划中的试剂、耗材和样品，再给出第一步提示。选定方法后自动取默认记录表，无默认时取通用表。可为本次实验换表，首次正式保存固定两类版本。见 [实验前准备清单](experiment-workflow/references/preparation-checklist.md) 和 [阶段记录说明](experiment-workflow/references/stage-record-module.md)。
 
 ### 报告实际操作，确认后保存
 

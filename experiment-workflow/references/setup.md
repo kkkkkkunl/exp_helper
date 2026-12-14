@@ -11,7 +11,7 @@
 从同时包含 `exp/` 和 `experiment-workflow/` 的源码包运行：
 
 ```powershell
-py -3.9 -B experiment-workflow/scripts/install.py --project F:/experiment-workflow --host-only
+py -3.9 -B experiment-workflow/scripts/install.py --project "<项目根>" --host-only
 ```
 
 两技能共同复制到指定项目 `.agents/skills/exp/` 和 `.agents/skills/experiment-workflow/`，完整保留主技能资源。此模式不初始化实验配置、记录、库存或日历。任一目标已存在时写入前拒绝覆盖；更新须另行明确范围。发布中断会报告已落盘目标，应核对后恢复，不代表安装成功。
