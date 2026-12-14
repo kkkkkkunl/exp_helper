@@ -81,3 +81,9 @@ python scripts/skill_store.py --project <项目根> resolve --name <skill名称>
 仅此时读取 [日历接入](calendar-integration.md)，用真实工具核查创建、读取、查找和更新能力，成功后 configure。脚本本身不安装任意宿主插件，不把名称配置当连接成功，不固定 Outlook，项目不保存凭据。
 
 已配置项目保留目标；未接入可先完成独立实验记录并保留待同步。手动复制后的首次初始化执行相同引导。新配置为 version: 4，默认时区 Asia/Shanghai，已有配置不覆盖。Windows 使用 Python 3.9 或以上，可用 py -3.9 -B，并先确认默认 python 是否属于其他科学软件。
+
+## 技能库与源码目录
+
+项目技能库沿用 skills/analysis，兼容实验级技能及独立分析技能，路径相对项目根。按名称只读目标，不扫描全库正文。缺失名称提示，重名拒绝覆盖，不自动下载。细胞 qPCR 模板 2.0.0 的计算由独立 cell-qpcr 承担，结果分析按请求交接 qpcr-ddcq；须先核对项目实际安装和工具。旧实验保留原快照，不以旧模板公式作为缺失技能的自动后备。
+
+本仓库子技能源码统一放在 `sub_skill/`：qPCR 的安装源为 `sub_skill/cell-qpcr/` 与 `sub_skill/qpcr-ddcq/`，分别安装后仍按原名称及项目 `skills/analysis/` 索引解析；源码父目录本身不是技能入口。

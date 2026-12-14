@@ -2,7 +2,7 @@
 
 ## 调用
 
-Python 3.9+：`python -B scripts/calculate.py`，标准输入为 JSON。`experiment-skill.json` 列出九个稳定计算、各输入/输出单位和 basis。请求用 `calculation` 选择；`inputs.<name>` 为 `{value, unit, source}`，来源为 user、confirmed_parameter 或 calculated；`params.confirmed` 必须是 true。主 workflow 中 calculated 还须有 calculation_id/output 及真实 depends_on。
+Python 3.9+：`python -B scripts/calculate.py`，标准输入和输出均为 JSON，使用标准库，无第三方依赖。`experiment-skill.json` 沿用工作流 version 1 契约，列出九个稳定计算、各输入/输出单位和 basis。请求用 `calculation` 选择；`inputs.<name>` 为 `{value, unit, source}`，来源为 user、confirmed_parameter 或 calculated；`params.confirmed` 必须是 true。主 workflow 中 calculated 还须有 calculation_id/output 及真实 depends_on。
 
 ## 方法和参数
 
@@ -21,3 +21,9 @@ RNA体积=质量/浓度；水=总体积−RNA−gDNA−RT。RNA当量=原始RNA�
 用 `quantity_sum` 将每管 `mix3_assay` 的 `f_volume_total` 与 `r_volume_total` 相加，得到该管的 F/R 预混液取用量。按 Assay ID 分别汇总各管的 F、R 体积，得到同一预混管中两种工作液的配制量，包含该 assay 的 NTC 和 −RT。使用 `mix3_assay` 输出汇总时直接相加，k3 已计入各项体积。
 
 只有 computed 的 outputs 是通过该项约束的数值；needs_review 的 candidate_outputs 仅供解释异常，不能当执行方案。数值结果不代表计划多表、曲线或实验方法均已验证。公式来自原模板与体积守恒；实际来源见 sources.md。
+
+## 展示与保存
+
+输入齐全即展示当前计算的输入、单位、依据及结果。缺参只阻断依赖部分，不补零。
+
+通过主工作流的 preview/save 保存规则、输入、参数、依赖和技能整包依据。实际用量按操作事实另行确认。共享 mix 的归属及参数按[计划模型](plan.md)记录。
