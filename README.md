@@ -6,10 +6,10 @@
 
 ### 模式一　Labfolio 桌面工作台
 
-适合在 **Windows x64** 上浏览记录、编辑文件和查看进度。**Labfolio 1.4.0** 已包含运行环境，日常离线查阅无需配置模型。以下两种安装方式任选一种。
+适合在 **Windows x64** 上浏览记录、编辑文件和查看进度。**Labfolio 1.4.1** 已包含运行环境，日常离线查阅无需配置模型。以下两种安装方式任选一种。
 
-1. **安装版**适合固定电脑。下载 [ExperimentDesk-setup.exe](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.0/ExperimentDesk-setup.exe)，运行安装程序，选择安装位置，从桌面快捷方式启动。
-2. **便携版**适合免安装使用。下载 [ExperimentDesk-portable.zip](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.0/ExperimentDesk-portable.zip)，完整解压到独立文件夹，再运行 `ExperimentDesk.exe`。
+1. **安装版**适合固定电脑。下载 [ExperimentDesk-setup.exe](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/ExperimentDesk-setup.exe)，运行安装程序，选择安装位置，从桌面快捷方式启动。
+2. **便携版**适合免安装使用。下载 [ExperimentDesk-portable.zip](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/ExperimentDesk-portable.zip)，完整解压到独立文件夹，再运行 `ExperimentDesk.exe`。
 
 ### 建议的首次使用流程
 
@@ -25,7 +25,7 @@
 适合用 **`$exp`** 逐步记录、暂停和续接实验，或用 **`/expmodel`** 从资料生成模板。准备好 **Codex**、**Git** 和 **Python 3.9 及以上版本**。在 **PowerShell** 中执行以下命令，按需修改项目路径。已有源码时可直接进入仓库根目录。
 
 ```powershell
-git clone --branch v1.4.0 --single-branch https://github.com/kkkkkkunl/exp_helper.git
+git clone --branch v1.4.1 --single-branch https://github.com/kkkkkkunl/exp_helper.git
 Set-Location exp_helper
 $experimentProject = 'D:/lab/my-experiment-project'
 New-Item -ItemType Directory -Force -Path $experimentProject | Out-Null
@@ -33,7 +33,7 @@ py -3 -B experiment-workflow/scripts/install.py --project $experimentProject --h
 py -3 -B experiment-workflow/scripts/install.py --project $experimentProject --init-only
 ```
 
-在 Codex 中打开 **`$experimentProject` 指向的实验项目目录**，输入 `$exp` 核对入口。以上命令获取 **v1.4.0** 正式版源码。
+在 Codex 中打开 **`$experimentProject` 指向的实验项目目录**，输入 `$exp` 核对入口。以上命令获取 **v1.4.1** 正式版源码。
 
 ## Codex 快速上手
 

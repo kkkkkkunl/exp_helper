@@ -350,14 +350,6 @@ class Desk:
             self.cfg.update(verifiedPage=str(path),pageVersion=2)
             self.persist()
         if os.name=='nt':
-            starter=path.with_name('启动本机编辑.cmd')
-            cmd='@rem Labfolio launcher\r\n@echo off\r\nchcp 65001 >nul\r\n'
-            args=[sys.executable,'-B',str(Path(__file__).resolve()),'open']
-            if self.isolated:
-                args.extend(['--home',str(self.home)])
-            cmd+=' '.join('"'+v.replace('%','%%')+'"' for v in args)+'\r\n'
-            if not starter.exists() or starter.read_bytes().startswith(b'@rem Labfolio launcher'):
-                starter.write_bytes(cmd.encode('utf8'))
             if not self.isolated and path.parent!=connector.desktop() and self.cfg.get('shortcut')!=str(path):
                 short_link(path)
                 self.cfg['shortcut']=str(path)
