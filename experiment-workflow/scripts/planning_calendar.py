@@ -38,6 +38,10 @@ def interval(e,zone):
     return half(start),half(end-timedelta(microseconds=1))
 
 
+def precise(e):
+    return not e.get('period') and e.get('time') and (e.get('end') or e.get('minutes'))
+
+
 class Busy(defaultdict):
     """Index half-days and retain anonymous intervals for exact requests."""
     def __init__(self,zone):
@@ -47,11 +51,15 @@ class Busy(defaultdict):
 
     def reserve(self,e,key):
         lo,hi=interval(e,self.zone)
-        self.intervals.append((*bounds(e,self.zone),key))
+        # Keep half-day load for automatic suggestions, separate from conflicts.
+        if precise(e):
+            self.intervals.append((*bounds(e,self.zone),key))
         for i in range(lo,hi+1):
             self[i].add(key)
 
     def overlaps(self,e,key):
+        if not precise(e):
+            return False
         start,end=bounds(e,self.zone)
         return any((k is None or k!=key) and a<end and start<b for a,b,k in self.intervals)
 
@@ -244,7 +252,8 @@ def schedule(p,ctx,tasks,r,agenda=None):
                     if exact and busy.overlaps(requested,event):
                         index+=1
                         exact=False
-                    while not exact and (busy[index]-ignore or (
+                    fixed_half = requested and requested.get('period')
+                    while not exact and not fixed_half and (busy[index]-ignore or (
                             r.get('automatic') and not requested and
                             slot(index,zone)['period'] not in r.get('periods',A.PERIODS))):
                         index += 1

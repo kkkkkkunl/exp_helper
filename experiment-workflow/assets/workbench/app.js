@@ -112,10 +112,15 @@ const statusTag=r=>(r.completed===true?tag('已完成','dim'):r.completed===fals
 const recordLink=r=>offline&&!r.p.error?`<a class="name" href="${esc(db.default==='Obsidian'?r.obsidian:r.uri)}">${I('doc')} ${esc(r.title)}</a>`:B(r.title,'read:'+rows.indexOf(r),'doc','name')
 const statCards=()=>`<div class="grid">${subsets().map((list,i)=>`<button data-act="filter:${i}" class="stat" style="--t:${['#e2f3ed','#e7effd','#fdf0d9','#efeafc'][i]};--c:${['#367e66','#537bc0','#bd852d','#8163b7'][i]}"><span>${I(['lab','clock','star','check'][i])}${categories[i]}</span><b>${list.length}</b>${wave(i)}</button>`).join('')}</div>`
 function conflict(e){
+ const precise=x=>!x.cancelled&&!x.period&&x.time&&(x.end||x.minutes)
+ if(!precise(e))return false
  if(typeof e.conflict==='boolean')return e.conflict
- const range=x=>x.period?[x.date+(x.period==='上午'?'T00':'T12'),x.date+(x.period==='上午'?'T12':'T24')]:[x.date+'T'+x.time,x.end]
+ const range=x=>{
+  const start=Date.parse(x.date+'T'+x.time)
+  return [start,x.end?Date.parse(x.end):start+x.minutes*60000]
+ }
  let [l,r]=range(e)
- return events.some(x=>x!==e&&range(x)[0]<r&&range(x)[1]>l)
+ return events.some(x=>x!==e&&precise(x)&&range(x)[0]<r&&range(x)[1]>l)
 }
 const progress=list=>{
  const n=list.filter(t=>t.done).length
