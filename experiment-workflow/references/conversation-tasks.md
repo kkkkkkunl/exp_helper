@@ -1,0 +1,2 @@
+# conversation-v1
+拆分多实验和独立事项。新增计划 plan，明确另建 new，重做 redo 关联原 id，改名 rename，取消 cancel。按阶段、范围、来源步骤及可靠上下文复用，标题相似先核对。新实验 standalone 且 kind=实验计划，辅助工作独立。实验结束只取消明确失效工作，保留共用、分析和整理。新增文件提取明确任务时附 source、source_step、原文 evidence，仅 plan。已核对来源标识列 checked。结果文件只匹配，模板备份忽略。

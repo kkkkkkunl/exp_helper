@@ -119,7 +119,7 @@ async function openAssistant(){
   if(panel==='settings'){
    settings.innerHTML=`<div class="row">${select('model','当前模型',[['','关闭模型'],...s.models],s.model)}${button('切换模型','model')}${button('新增模型','profile')}${button('测试连接','test')}</div>
    <div class="row">${select('session','历史会话',s.sessions,s.session)}${button('切换','select')}${input('title','会话名称',s.title)}${button('新建','create')}${s.session?button('重命名','rename')+button('删除','remove'):''}</div>
-   <div class="row">${select('mode','执行方式',['确认','自主'],s.mode)}${button('应用方式','mode')}${project?button('建议偏好','preferences'):''}${button('选择本机附件','attach')}也可拖入文件</div>
+   <div class="row">${select('mode','执行方式',['确认','自主'],s.mode)}${button('应用方式','mode')}${project?button('日历自动管理 · '+(s.automatic?'开':'关'),'automation'):''}${project?button('建议偏好','preferences'):''}${button('选择本机附件','attach')}也可拖入文件</div>
    ${(s.materials||[]).map((f,i)=>materialCard(f,i,project,button)).join('')}
    <div>允许远端使用　${s.permissions.map(([,v,on],i)=>button(esc(v)+(on?' · 允许':' · 仅本地'),'policy:'+i,on?'primary':'')).join(' ')}</div>`
   }
@@ -133,6 +133,7 @@ async function openAssistant(){
   const draft=$('#prompt')?.value??assistantDrafts.get(pane.dataset.key)??''
   if(['profile','remove','settings'].includes(action))return draw(action==='settings'&&$('#chatSettings').childElementCount?'':action,draft)
   let a={}
+  if(action==='automation')a.value=!state.automatic
   if(action==='send'){
    if(!draft.trim())return
    requestId??=crypto.randomUUID()
@@ -215,6 +216,7 @@ async function openAssistant(){
     return
    }
    requestId=null
+   if(response.updated){db=await api('list');render()}
    state=response
    draw(['show','send','select','create','delete'].includes(action)?'':'settings',['send','select','create','delete'].includes(action)?'':draft)
   }catch(e){if(root.isConnected)fail(e)}

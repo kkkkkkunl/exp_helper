@@ -75,5 +75,6 @@ async function startWorkbench(pair=false){
  if(BROKER&&!await authenticate(pair))return
  db=await api('sync')
  render()
+ startUpdates()
  setInterval(()=>refresh().catch(fail),8000)
 }

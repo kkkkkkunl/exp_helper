@@ -10,6 +10,8 @@ import desk_commands as commands
 import desk_workspace as D
 import desk_files as F
 import base64
+import conversation_calendar as CC
+from conversation_skill import load as skill_rules
 
 
 def pick_file():
@@ -50,6 +52,63 @@ def details(f):
     return dict(info,id=f.get('id',''),name=Path(f['path']).name,target=f.get('target',''),
                 mode=f.get('mode','移动'),upload=f.get('upload',True),saved=f.get('saved',False),
                 digest=f['hash'],error=f.get('error',''),pending=f.get('pending',False))
+
+
+def shared_reply(p,eid,model,chat,text,policy,fragments,space,request_id):
+    import copy
+    working=copy.deepcopy(chat)
+    result=_reply(p,eid,model,working,text,policy,fragments,space,request_id)
+    chat['history']=working['history']
+    return result
+
+
+def _reply(p,eid,model,chat,text,policy,fragments,space,request_id):
+    prompt=None
+    if p and model and not text.startswith('/检索 '):
+        D.guard(p)
+        import desk_planning
+        prompt=skill_rules(['automation']) if CC.enabled(p) else desk_planning.instruction(p,eid,model['local'])
+    reply, skipped=AI.send(model,F.model_files(chat,model,policy),text,policy,fragments,instruction=prompt)
+    if prompt and CC.enabled(p):
+        try:
+            route=json.loads(reply.strip().removeprefix("```json").removesuffix("```"))
+        except ValueError:
+            route=None
+        if isinstance(route,dict) and 'domain' in route:
+            from conversation_skill import DOMAINS
+            domain=route['domain']
+            if not isinstance(domain,str) or domain not in DOMAINS or 'modules' in route:
+                raise C.SkillError('请核对专业规则范围')
+            if model['local']:
+                del chat['history'][-2:]
+                reply,skipped=AI.send(model,F.model_files(chat,model,policy),text,policy,
+                                      instruction=skill_rules(['automation',domain]))
+                reply='规则说明（未执行操作）\n'+reply
+            else:
+                reply='专业规则仅在本地加载。请切换本地模型或使用对应 Skill，未执行操作。'
+            chat['history'][-1]['content']=reply
+            return reply,skipped,False,False
+        if isinstance(route,dict) and route.get('modules'):
+            ctx=CC.dispatch(p,'context',modules=route['modules'],local=model['local'])
+            rules=ctx.pop('rules')
+            version=ctx.pop('skill')
+            if model['local']:
+                ctx['eid']=eid
+            del chat['history'][-2:]
+            reply, skipped=AI.send(model,F.model_files(chat,model,policy),text,policy,
+                [dict(source=[space],content=C.json_text(ctx))],instruction=rules)
+            q=json.loads(reply.strip().removeprefix("```json").removesuffix("```"))
+            from conversation_skill import bundle
+            if bundle(list(version['modules']))['skill']!=version:
+                raise C.SkillError('规则已变化，请重新核对')
+            outcome=CC.dispatch(p,'apply',message=text,proposal=q,local=model['local'],
+                                request=request_id or uuid.uuid4().hex)
+            from conversation_actions import summary
+            chat['history'][-1].update(content=summary(outcome))
+            chat['history'][-1]['source']=['local-receipt']
+
+            return reply, skipped, True, False
+    return reply, skipped, False, bool(prompt)
 
 
 def dispatch(desk, a):
@@ -98,17 +157,34 @@ def dispatch(desk, a):
         import desk_planning
         return desk_planning.handle(desk,p,eid,space,data,cfg.get('dialog_mode','确认'))
 
+    if op=='automation' and p:
+        CC.dispatch(p,'setting',value=a['value'])
+        op='show'
+    if op=='command' and not a.get('text','').strip().startswith('/'):
+        op='send'
     if op in ('preview','decide','preferences','recover','command'):
         return planning(a)
     if op=='send':
         text=a['text'].strip()
+        if re.search(r'安装|更新|升级',text) and re.search(r'skill|技能|三件套|工作台软件',text,re.I):
+            raise C.SkillError('助手不能代为授权。初装请使用外部工具，已有部署请在设置的更新窗口确认。子 Skill 支持单独或批量确认。')
         if text.startswith('/规划 '):
             return planning(dict(a,action='preview',request=json.loads(text[4:])))
         try:
-            commands.parse(text)
+            # Offline compatibility: only the existing explicit command grammar.
+            if model and model.get('enabled') and not text.startswith('/'):
+                raise C.SkillError('普通对话交给共享 Skill')
+            command,arg=commands.parse(text)
         except C.SkillError:
             pass
         else:
+            if command=='排期' and p and CC.enabled(p) and (model and model.get('enabled') or cfg.get('dialog_mode')=='自主'):
+                intent=commands.plan(p,command,arg,a.get('request_id'))
+                item=dict(op='plan',standalone=True,evidence=text,kind=intent['kind'],
+                          title=intent['title'],slot=intent['slot'])
+                out=CC.dispatch(p,'apply',message=text,request=intent['request'],proposal=dict(items=[item]))
+                return dict(receipt=dict(out,calendar='saved' if out.get('calendar') else 'unchanged',
+                                         todo='saved' if out.get('tasks') else 'unchanged',external='未同步'))
             return planning(dict(a,action='command'))
         if re.match(r'^(?:请)?(?:暂停|提交最终结果|勾选)',text):
             raise C.SkillError('请使用编辑器暂停、原最终结果提交或待办勾选入口，未提交规划')
@@ -212,13 +288,14 @@ def dispatch(desk, a):
             if model and text.startswith('/检索 '):
                 projects=[p] if p else [desk.project(k) for k in desk.cfg['roots']]
                 fragments=commands.fragments(projects,text[4:],policy,not model['local'])
-            prompt=None
-            if p and model and not text.startswith('/检索 '):
-                D.guard(p)
+            reply, skipped, updated, prompt=shared_reply(
+                p,eid,model,chat,text,policy,fragments,space,a.get('request_id'))
+            if updated:
+                D.save(file,chats)
+                D.save(layout,cfg)
+                return dict(dispatch(desk,dict(project=a['project'],eid=eid)),updated=True)
+            if prompt:
                 import desk_planning
-                prompt=desk_planning.instruction(p,eid,model['local'])
-            reply, skipped=AI.send(model,F.model_files(chat,model,policy),text,policy,fragments,instruction=prompt)
-            if prompt and not chat['files']:
                 request=desk_planning.parse_reply(reply)
                 if request is not None:
                     request['raw_input']=text
@@ -233,7 +310,7 @@ def dispatch(desk, a):
     uid=active.get(space)
     chat=chats.get(uid,{})
     key=cfg.get('active_model')
-    return dict(session=uid, sessions=[[k,c['title']] for k,c in chats.items()],
+    return dict(automatic=CC.enabled(p) if p else False,session=uid, sessions=[[k,c['title']] for k,c in chats.items()],
                 title=chat.get('title','新会话'),notice=notice,
                 mode=cfg.get('dialog_mode','确认'),model=key if models.get(key,{}).get('enabled') else '',
                 models=[[k,m['model']+' · '+m['url']] for k,m in models.items()],

@@ -34,6 +34,10 @@ def initialize(root, copy_skill=True):
         repo = skill_store.ensure(p)
         if copy_skill and target.resolve() != source:
             shutil.copytree(source, target, ignore=shutil.ignore_patterns('__pycache__', '.git'))
+        instructions=root/'AGENTS.md'
+        if copy_skill and not instructions.exists():
+            with instructions.open('x',encoding='utf8') as stream:
+                stream.write('本项目实验进度、计划、待办和会议安排自动使用 skills/experiment-workflow/SKILL.md，无需前缀。遵守只读要求。\n')
         import calendar_bridge
         return {'project': str(root), 'skill': str(target),
                 'analysis_skill_repository': repo.relative_to(root).as_posix(),

@@ -173,8 +173,16 @@ class ChatPanel:
         if model and text.startswith('/检索 '):
             projects = [p for p in self.projects if self.space=='global' or self.space.split('/')[0]==p.source_id()]
             snippets = Actions.fragments(projects,text[4:],self.policy,not model['local'])
-        import desk_files as F
-        _,skipped = A.send(model,F.model_files(self.chat,model,self.policy),text,self.policy,snippets)
+        from desk_dialog import shared_reply
+        project,_,eid=self.space.partition('/')
+        p=next((x for x in self.projects if x.source_id()==project),None)
+        reply,skipped,updated,prompt=shared_reply(
+            p,eid or None,model,self.chat,text,self.policy,snippets,self.space,uuid.uuid4().hex)
+        if prompt:
+            import desk_planning
+            if desk_planning.parse_reply(reply) is not None:
+                self.chat['history'][-1]['content']='规划尚未提交，请在工作台助手中核对预览。'
+
         D.save(self.chat_file,self.chats)
         self.prompt.delete('1.0','end')
         self.refresh_chat()
@@ -189,6 +197,9 @@ class ChatPanel:
         p=next((x for x in self.projects if x.source_id()==self.space.split('/')[0]),None) or self.project_for_new()
         if not p:
             return
+        model=self.profile.get(self.cfg.get('active_model'))
+        if text.startswith('/检索 ') or (not text.startswith('/') and model and model.get('enabled')):
+            return self.ask()
         name,arg=Actions.parse(text)
         intent=Actions.plan(p,name,arg)
         mode=self.mode.get()

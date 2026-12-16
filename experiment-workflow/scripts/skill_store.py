@@ -70,6 +70,8 @@ def metadata(directory, root):
 
 
 def resolve(project, name):
+    if re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*',name) and (repository(project)/('.update-'+name+'.json')).exists():
+        return {'skill':name,'available':False,'message':'技能更新尚未恢复，暂停调用'}
     entry = read_index(project)['skills'].get(name)
     if not entry:
         return {'skill': name, 'available': False, 'message': '索引中无此名称；保留记录并提示缺少 skill，不扫描其他正文'}

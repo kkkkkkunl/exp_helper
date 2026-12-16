@@ -38,7 +38,7 @@ def html(data=None):
     page = (ASSETS/'index.html').read_text(encoding='utf8')
     js = '\n'.join((ASSETS/f).read_text(encoding='utf8') for f in
                    (['marked.js','editor.js','planning.js','dialog.js','connection.js',
-                     'resources.js','templates.js','app.js'] if data is None else ['connection.js','app.js']))
+                     'resources.js','templates.js','updates.js','app.js'] if data is None else ['connection.js','app.js']))
     return (page.replace('/*CSS*/',(ASSETS/'style.css').read_text(encoding='utf8'))
             .replace('/*CODE*/',js.replace('</script',r'<\/script'))
             .replace('/*SNAPSHOT*/',json.dumps(data,ensure_ascii=False,default=str).replace('<',r'\u003c')))
@@ -83,7 +83,7 @@ def compact(item):
     out={k:item[k] for k in ('name','id','root','alerts','stamp','asOf','resources') if k in item}
     for field,keys in [('rows','eid title actual important completed updated uri obsidian path recent'),
                        ('events','id title date period time end kind experiment plan status_label locked conflict'),
-                       ('tasks','id title due eid plan event done skipped cancelled status_label slots')]:
+                       ('tasks','id title due eid plan group stage_key event done skipped cancelled status_label slots')]:
         out[field]=[{k:x.get(k) for k in keys.split()} for x in item.get(field,[])]
     if item.get('error'):
         out['error']='项目离线'
@@ -201,6 +201,8 @@ class Desk:
         self.desktop=desktop
         self.lock=threading.RLock()
         self.chat_lock=threading.RLock()
+        from desk_updates import Updates
+        self.updates=Updates(self)
         self.cache={}
         self.sessions={}
         self.proposals={}
@@ -220,6 +222,8 @@ class Desk:
                     self.register(path)
                 except (OSError,RuntimeError,ValueError):
                     pass
+
+        self.updates.recover()
 
     @property
     def page(self):
@@ -479,6 +483,10 @@ class Desk:
 
 
     def dispatch(self,a):
+        if a.get('op')=='updates':
+            return self.updates.dispatch(a)
+        if a.get('op')=='chooseFolder':
+            return choose_folder()
         if a.get('op')=='chat' and a.get('action') in ('send','test'):
             with self.chat_lock:
                 return self._dispatch(a)
@@ -516,7 +524,7 @@ class Desk:
         if op=='chat':
             import desk_dialog
             result=desk_dialog.dispatch(self,a)
-            if result.get('receipt',{}).get('status') in ('done','review','pending'):
+            if result.get('updated') or result.get('receipt',{}).get('status') in ('done','review','pending'):
                 self.cache.clear()
                 self.snapshot(self.page.exists())
             return result
@@ -547,6 +555,8 @@ class Desk:
                 raise C.SkillError('已有同名文件，请更换摘要目录')
             self.persist()
         elif op in ('addProject','create','locate','scan'):
+            if op=='create' and not a['path'].strip():
+                raise C.SkillError('请输入项目目录')
             path=Path(a['path']).resolve()
             if op=='scan':
                 if not path.is_dir():
@@ -661,6 +671,20 @@ class Desk:
         return result
 
 
+def choose_folder():
+    try:
+        from tkinter import Tk, filedialog
+        root=Tk()
+        try:
+            root.withdraw()
+            root.attributes('-topmost',True)
+            return filedialog.askdirectory(parent=root,title='选择新项目空目录',mustexist=True) or ''
+        finally:
+            root.destroy()
+    except Exception as exc:
+        raise C.SkillError('无法打开系统选择窗口，请手填路径') from exc
+
+
 def serve(desk,show=True,broker=None):
     def current():
         if not broker:
@@ -719,10 +743,12 @@ def serve(desk,show=True,broker=None):
                     raise ValueError('请求内容长度不符')
                 a=json.loads(self.rfile.read(n))
                 workspace=current()
-                with (threading.RLock() if a.get('op')=='chat' else workspace.lock):
+                with (threading.RLock() if a.get('op') in ('chat','updates','chooseFolder') else workspace.lock):
                     workspace.seen=True
                     workspace.access=time.monotonic()
                     result=workspace.dispatch(a)
+                    if a.get('op')=='chooseFolder' and broker and not broker.valid(self.headers.get('X-Labfolio','')):
+                        return self.answer('{}',403)
                 data=json.dumps(result,ensure_ascii=False,default=str,allow_nan=False)
             except Exception as exc:
                 return self.answer(json.dumps(dict(error=str(exc) or '无法完成操作')),400)

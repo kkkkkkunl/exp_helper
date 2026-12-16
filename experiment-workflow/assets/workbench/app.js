@@ -159,16 +159,20 @@ function calendar(){
  let group=tasks.filter(t=>t.p===e.p&&(e.experiment?t.eid===e.experiment:e.plan?t.plan===e.plan:t.event===e.id))
  return `<div class="event" draggable="${!offline&&e.locked!==true&&!e.p.error}" data-index="${events.indexOf(e)}" style="--mark:${['#24856b','#537abb','#9c75ce'][i%3]}"><time>${esc(hr(e))}</time>${B(e.title,'event:'+events.indexOf(e),'','name grow')}${group.length?`<small>${progress(group)}</small>`:''}${e.locked===true?tag('已锁定'):''}${e.status_label?tag(e.status_label,'warn'):''}${conflict(e)?tag('时间冲突','warn'):tag(e.kind,['','blue','violet'][i%3])}</div>`}).join(''):empty('这一天还没有安排',offline?'':B('添加日程','addEvent','plus','ghost')))+recent
 }
+let timeline=false
 function todo(){
  const valid=tasks.filter(t=>t.eid||t.plan),count=valid.filter(t=>t.done).length
  let s=`<div class="line muted"><span>完成进度</span><span>${progress(valid)}</span></div><div class="bar"><div style="width:${100*count/(valid.length||1)}%"></div></div>`
+ s+=B(timeline?'按实验分层':'按时间查看','taskView','','ghost')
  const groups=new Map()
- for(const t of tasks){const k=t.p.id+'_'+(t.eid||t.plan||'');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t)}
+ const ordered=timeline?[...tasks].sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')):tasks
+ for(const t of ordered){const k=timeline?(t.due||'未排期'):JSON.stringify([t.p.id,t.eid,t.plan,t.group||t.stage_key]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t)}
  let out=''
  for(const entries of groups.values()){
   let x=entries[0],r=rows.find(r=>r.eid===x.eid&&x.p===r.p)
-  if(r)out+=`<div class="line">${recordLink(r)}<small>${progress(entries)}</small></div>`
-  else if(x.plan)out+='<div class="line"><b>实验计划</b><small>'+progress(entries)+'</small></div>'
+  out+='<strong>'+esc(timeline?x.due||'未排期':x.p.name+' · '+(x.group||x.stage_key||(x.eid||x.plan?'':'独立待办')))+'</strong>'
+  if(!timeline&&r)out+=`<div class="line">${recordLink(r)}<small>${progress(entries)}</small></div>`
+  else if(!timeline&&x.plan)out+='<div class="line"><b>实验计划</b><small>'+progress(entries)+'</small></div>'
   out+=entries.map(t=>`<div class="task"><input aria-label="完成 ${esc(t.title)}" type="checkbox" data-act="toggle:${tasks.indexOf(t)}" ${t.done?'checked':''} ${offline||t.skipped||t.cancelled||t.p.error||(t.plan&&!t.eid)?'disabled':''}>${B(t.title,'task:'+tasks.indexOf(t),'','name grow '+(t.done?'strike':''))}${t.status_label?tag(t.status_label,'warn'):''}<small>${esc(t.cancelled?'已取消安排':t.skipped?'已跳过':t.done?'已完成':t.due===today()?'今天':t.due||'待排期')}</small></div>`).join('')
  }
  return s+'<div class="tasks">'+(out||empty('暂无待办',offline?'':B('添加待办','addTask','plus','ghost')))+'</div>'
@@ -226,7 +230,7 @@ function settings(){
  return head('设置',tag(labelMode()))+`<div class="vstack"><div class="card"><div class="line"><h2>项目清单</h2><div class="row">${B('扫描目录','register:scan')}${B('打开项目','register:addProject','folder')}${B('新建项目','register:create','plus','primary')}</div></div>`+
  db.projects.map((p,i)=>`<div class="item"><div class="grow"><b>${esc(p.name)}</b> ${p.error?tag('离线','warn'):tag('可用')}<br><small>${esc(p.root)}</small></div>${B('重新定位','register:locate:'+i)}${B('解除关联','remove:'+i,'','ghost')}</div>`).join('')+
  `</div><div class="card"><h2>工作模式与原件</h2><p class="muted">${offline?'摘要生成于 '+db.at+'。进入本机编辑后可管理项目。':esc(db.page)}</p><br><div class="row wrap">${B('启动偏好','prefs','sliders')+B('启用登录连接','bridge:enable')+B('停用连接','bridge:disable')+B('移除连接','bridge:remove')}${B(offline?'进入本机编辑':'打开离线摘要',offline?'connect':'offline','folder')}${offline?'':B(db.mode==='desktop'?'切换到浏览器':'切换到桌面窗口','switch')}${db.mode==='desktop'?B('高级工具与备份','tool:设置','gear'):''}</div></div>
- <div class="card"><h2>可恢复草稿</h2>${(db.drafts||[]).map((s,i)=>`<div class="item"><span class="grow">${esc(s.eid||'未命名实验')} · ${esc(new Date(s.time*1000).toLocaleString())}</span>${B('恢复','restore:'+i)}${B('丢弃','drop:'+i)}</div>`).join('')||empty('暂无草稿')}</div></div>`
+ ${updateSettings()}<div class="card"><h2>可恢复草稿</h2>${(db.drafts||[]).map((s,i)=>`<div class="item"><span class="grow">${esc(s.eid||'未命名实验')} · ${esc(new Date(s.time*1000).toLocaleString())}</span>${B('恢复','restore:'+i)}${B('丢弃','drop:'+i)}</div>`).join('')||empty('暂无草稿')}</div></div>`
 }
 function resources(){
  if(page==='模板中心'&&!offline&&window.templatePage)return window.templatePage()
@@ -296,8 +300,19 @@ function taskDetail(t,i){
 }
 async function act(code,el){
  let [op,id,arg]=code.split(':'),i=Number(id),r=rows[i],t=tasks[i],e=events[i],p=db.projects[i]
+ if(op==='taskView'){timeline=!timeline;return render()}
  if(op==='close')return close()
  if(!offline&&writing)return
+ if(!offline&&op==='upgrade')return updateAction(id,arg,el)
+ if(!offline&&op==='browse'){
+  const field=el.closest('form').elements.path,initial=field.value,session=token
+  el.disabled=true
+  try{
+   const path=await api('chooseFolder')
+   if(path&&session===token&&!reconnectTimer&&modal.open&&el.isConnected&&field.value===initial)field.value=path
+  }catch(e){if(modal.open&&el.isConnected)fail(e)}finally{el.disabled=false}
+  return
+ }
  if(op==='res')return resourceAction(id,arg)
  if(op==='event'&&e?.animal)return animalAction(e)
  if(op==='assistant')return openAssistant()
@@ -350,7 +365,7 @@ async function act(code,el){
  if(offline)return connect()
  if(op==='bridge'&&confirm('确定更改当前用户的登录连接组件？移除将同时清除已配对浏览器授权。'))return update('connector',{mode:id})
  if(op==='prefs')return form('启动偏好',select('preferred','默认入口',['自动','桌面','浏览器'],db.preferred)+select('default','点击记录名称时',['内置阅读','系统默认','Obsidian'],db.default)+input('dir','离线摘要目录',db.dir,'text','required')+`<label><span><input type="checkbox" name="auto" ${db.auto?'checked':''}> 每次调用 Skill 都打开摘要</span></label>`,d=>update('prefs',{...d,auto:!!d.auto}))
- if(op==='register')return form(({addProject:'打开项目',create:'新建项目',scan:'扫描目录',locate:'重新定位'})[id],input('path',id==='create'?'新项目空目录':'本机文件夹路径','','text','required')+'<small>仅登记本机项目。解除关联不会删除文件。</small>',d=>update(id,{path:d.path.trim().replace(/^"|"$/g,''),project:db.projects[Number(arg)]?.id}))
+ if(op==='register')return form(({addProject:'打开项目',create:'新建项目',scan:'扫描目录',locate:'重新定位'})[id],input('path',id==='create'?'新项目空目录':'本机文件夹路径','','text','required')+(id==='create'?B('浏览','browse','folder'):'')+'<small>仅登记本机项目。解除关联不会删除文件。</small>',d=>update(id,{path:d.path.trim().replace(/^"|"$/g,''),project:db.projects[Number(arg)]?.id}))
  if(op==='remove'&&confirm('从本机工作台移除该项目？原始文件保留。')){scope='';return update('remove',{project:p.id})}
  if(op==='tool')return api('tools',{tool:id})
  if(op==='offline'||op==='switch')return api(op,{mode:db.mode==='desktop'?'serve':'desktop'})

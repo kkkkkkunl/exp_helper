@@ -53,7 +53,8 @@ def endpoint(config):
 def transport(config,messages):
     url = endpoint(config)
     client = http.client.HTTPSConnection if url.scheme=='https' else http.client.HTTPConnection
-    conn = client(url.hostname,url.port,timeout=20)
+    timeout = 120 if config['local'] else 20
+    conn = client(url.hostname,url.port,timeout=timeout)
     headers = {'Content-Type':'application/json'}
     token = secret(config['id'])
     if token:
@@ -107,6 +108,9 @@ def send(config,chat,text,policy,fragments=(),test=False,instruction=None):
         raise C.SkillError('当前范围仅本地，未发送')
     messages,omitted = [],0
     for msg in chat['history']:
+        if remote and msg.get('source')==['local-receipt']:
+            omitted+=1
+            continue
         if remote and not allowed(msg.get('source'),policy):
             raise C.SkillError('会话历史含受限来源，请新建会话或使用本地模型')
         messages.append(dict(role=msg['role'],content=msg['content']))

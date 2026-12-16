@@ -44,6 +44,12 @@ def build(output):
         for path in source.iterdir():
             if path.suffix in ('.py','.ps1') and path.name!='build_desktop.py':
                 add(path,'app/scripts/'+path.name)
+        import conversation_skill as rules
+        rules.bundle([*rules.MODULES, *rules.DOMAINS])
+        for ref in sorted(rules.ROOT.iterdir()):
+            if ref.is_file() and ref.suffix in ('.md', '.json'):
+                add(ref,'app/references/'+ref.name)
+        add(source.parent/'SKILL.md','app/SKILL.md')
         for asset in (source.parent/'assets/workbench').iterdir():
             if asset.is_file():
                 add(asset,'app/assets/workbench/'+asset.name)

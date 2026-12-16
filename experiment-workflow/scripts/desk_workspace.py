@@ -35,14 +35,21 @@ def bind(p):
 
 def create(root):
     root = Path(root).resolve()
+    if root.exists() and not root.is_dir():
+        raise C.SkillError('该路径不是目录，请重新选择')
+    if root.exists() and not os.access(root,os.W_OK):
+        raise C.SkillError('目录不可写，请更换位置')
     if root.exists() and any(root.iterdir()):
         raise C.SkillError('请选择空目录，已有项目请使用打开')
     config = Path(__file__).parents[1] / 'assets/experiment-project.template.yaml'
     data = C._yamlish.loads(config.read_text(encoding='utf-8'))
     data['project'] = root.name
     root.mkdir(parents=True, exist_ok=True)
-    with (root / C.CONFIG_NAME).open('x', encoding='utf-8') as stream:
-        stream.write(C._yamlish.dumps(data))
+    try:
+        with (root / C.CONFIG_NAME).open('x', encoding='utf-8') as stream:
+            stream.write(C._yamlish.dumps(data))
+    except PermissionError as exc:
+        raise C.SkillError('目录不可写，请更换位置') from exc
     p = C.Project(root)
     p.samples.mkdir(exist_ok=True)
     bind(p)

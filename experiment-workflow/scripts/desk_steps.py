@@ -31,6 +31,10 @@ def labels(p,tasks,events):
                for key in a['events']}
     for t in tasks.values():
         notices = []
+        if t.get('partial') and not finished(t):
+            notices.append('进行中 '+str(t['partial']))
+        if not finished(t) and events.get(t.get('event'),{}).get('date','9999')<today:
+            notices.append('逾期待核实')
         if not finished(t):
             pairs = list(t.get('slots',{}).items()) or [(None,t.get('event'))]
             for sample,key in pairs:

@@ -111,7 +111,7 @@ def order(tasks):
     pending = {k:t for k,t in tasks.items() if not S.finished(t)}
     known = {k for k,t in tasks.items() if t.get('done')}
     while pending:
-        key = next((k for k,t in pending.items() if not t.get('branch_pending')
+        key = next((k for k,t in sorted(pending.items(),key=lambda pair:pair[1].get('priority',4)) if not t.get('branch_pending')
                     and set(t.get('depends',[]))<=known),None)
         if key is None:
             for k,t in pending.items():
@@ -141,9 +141,13 @@ def conditions(tasks,t,sample):
             and not (sample and tasks.get(k,{}).get('samples',{}).get(sample)=='完成')]
 
 
-def schedule(p,ctx,tasks,r):
+def schedule(p,ctx,tasks,r,agenda=None):
     zone,busy,missing = calendars(p)
-    events = A.items(p)
+    events = A.items(p) if agenda is None else agenda
+    if agenda is not None:
+        for key,event in agenda.items():
+            if not event.get('cancelled'):
+                busy.reserve(event,key)
     first = (interval(r['start'],zone)[0] if r.get('start')
              else half(datetime.now(A.B.tz(zone))))
     rows, writes, groups, ready, affected = [], {}, {}, {}, set()
@@ -191,6 +195,16 @@ def schedule(p,ctx,tasks,r):
             earliest = first
             for dep in cond:
                 earliest = max(earliest,ready.get((dep,sample),ready.get((dep,None),first-1))+1)
+            if r.get('automatic') and t.get('hold'):
+                row.update(review='待前置条件或时间依据')
+                blocked.add(key)
+                continue
+            if r.get('automatic') and old:
+                for dep in cond:
+                    prior=events.get(tasks[dep].get('event'))
+                    if prior and dep in affected:
+                        gap=interval(old,zone)[0]-interval(prior,zone)[1]
+                        earliest=max(earliest,ready.get((dep,None),first-1)+gap)
             if key in delay:
                 earliest = max(earliest,interval(delay[key],zone)[0])
             if key in delay or affected.intersection(deps):
@@ -230,9 +244,11 @@ def schedule(p,ctx,tasks,r):
                     if exact and busy.overlaps(requested,event):
                         index+=1
                         exact=False
-                    while not exact and busy[index]-ignore:
+                    while not exact and (busy[index]-ignore or (
+                            r.get('automatic') and not requested and
+                            slot(index,zone)['period'] not in r.get('periods',A.PERIODS))):
                         index += 1
-                    if t.get('inherited') and not sample and key not in events:
+                    if (t.get('inherited') or t.get('plan')==key) and not sample and key not in events:
                         event = key
                     event = event or C.sha256_text(ctx['owner']+'/'+ref+'/'+r['action_id'])
                 target = slot(index,zone)

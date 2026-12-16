@@ -51,7 +51,15 @@ def deploy(project=None, user=False, source=None):
             published = []
             try:
                 for target in targets:
-                    (stage / target.name).rename(target)
+                    for attempt in range(5):
+                        try:
+                            (stage / target.name).rename(target)
+                            break
+                        except PermissionError:
+                            if attempt==4 or target.exists():
+                                raise
+                            import time
+                            time.sleep(0.1*(attempt+1))
                     published.append(str(target))
             except OSError as exc:
                 raise C.SkillError('共同部署中断；已发布=' + repr(published)
