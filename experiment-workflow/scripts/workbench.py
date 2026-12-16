@@ -1,6 +1,7 @@
 """Labfolio local entry points. Only an explicit launch exposes an authenticated loopback session."""
 import argparse
 import base64
+from calendar import monthrange
 from contextlib import ExitStack
 from datetime import datetime
 import json
@@ -40,7 +41,15 @@ def html(data=None):
     js = '\n'.join((ASSETS/f).read_text(encoding='utf8') for f in
                    (['marked.js','editor.js','planning.js','dialog.js','connection.js',
                      'resources.js','templates.js','updates.js','app.js'] if data is None else ['connection.js','app.js']))
-    return (page.replace('/*CSS*/',(ASSETS/'style.css').read_text(encoding='utf8'))
+    # Keep the local page and the offline snapshot self-contained.
+    css = (ASSETS/'style.css').read_text(encoding='utf8')
+    cells = ASSETS/'cells.webp'
+    if cells.is_file():
+        css = css.replace('url(cells.webp)', 'url(data:image/webp;base64,' +
+                          base64.b64encode(cells.read_bytes()).decode('ascii') + ')')
+    else:
+        css = css.replace('url(cells.webp)', 'none')
+    return (page.replace('/*CSS*/',css)
             .replace('/*CODE*/',js.replace('</script',r'<\/script'))
             .replace('/*SNAPSHOT*/',json.dumps(data,ensure_ascii=False,default=str).replace('<',r'\u003c')))
 
@@ -80,11 +89,27 @@ def signature(p):
     return K.digest(sorted((str(f),f.stat().st_mtime_ns,f.stat().st_size) for f in paths if f.exists()))
 
 
+def task_bin_until(value):
+    """One calendar month from completion, in the workflow's recording timezone."""
+    if not isinstance(value,str) or len(value)<16:
+        return None
+    try:
+        stamp=datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            stamp=stamp.replace(tzinfo=C.CN_TZ)
+        stamp=stamp.astimezone(C.CN_TZ)
+        year,month=stamp.year+(stamp.month==12),stamp.month%12+1
+        day=min(stamp.day,monthrange(year,month)[1])
+        return stamp.replace(year=year,month=month,day=day).isoformat()
+    except (ValueError,OverflowError):
+        return None
+
+
 def compact(item):
     out={k:item[k] for k in ('name','id','root','alerts','stamp','asOf','resources') if k in item}
     for field,keys in [('rows','eid title actual important completed updated uri obsidian path recent'),
                        ('events','id title date period time end kind experiment plan status_label locked conflict'),
-                       ('tasks','id title due eid plan group stage_key event done skipped cancelled status_label slots')]:
+                       ('tasks','id title due eid plan group stage_key event done bin_until skipped cancelled status_label slots')]:
         out[field]=[{k:x.get(k) for k in keys.split()} for x in item.get(field,[])]
     if item.get('error'):
         out['error']='项目离线'
@@ -97,6 +122,9 @@ def compact(item):
 def describe(p,cfg):
     rows=sorted(D.records(p), key=lambda r:(r['completed'] is True,-r['updated'],r['eid']))
     data=S.public(p,rows)
+    for task in data['tasks']:
+        if task.get('done'):
+            task['bin_until']=task_bin_until(task.get('completed_at'))
     for r in rows:
         file=Path(r['path'])
         r['actual']=W.actual_date_from_record(r['body']) or ''
@@ -276,7 +304,8 @@ class Desk:
                 stamp=signature(p)
                 if summary_only and cache.is_file():
                     prev=D.read(cache,{})
-                    if prev.get('stamp')==stamp and prev.get('asOf') and prev['asOf'][:10]==str(C.now_cn().date()):
+                    if (prev.get('stamp')==stamp and prev.get('asOf') and prev['asOf'][:10]==str(C.now_cn().date())
+                            and all('bin_until' in t for t in prev.get('tasks',[]) if t.get('done'))):
                         projects.append(prev)
                         continue
                 old=self.cache.get(key,{})

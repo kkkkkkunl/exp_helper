@@ -84,6 +84,8 @@ def public(p, rows):
                               eid=row['eid'], done=bool(note.get('completed')), inherited=True,
                               detail=note.get('remaining',[])+note.get('missing',[]),
                               event=sid if sid in events else None, due=slot.get('date'))
+            if note.get('completed_at'):
+                tasks[sid]['completed_at']=note['completed_at']
     labels(p,tasks,events)
     visible = []
     for t in tasks.values():

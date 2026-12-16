@@ -116,6 +116,10 @@ def enqueue(state, eid, stage_id, title, samples, remaining, missing=()):
     item = {**old, 'id': fid, 'stage': stage_id, 'title': title, 'samples': sorted(set(samples)),
             'remaining': list(remaining), 'missing': list(missing),
             'record': f'实验/{eid}/{C.RECORD_NAME}', 'completed': not remaining and not missing}
+    if not item['completed']:
+        item.pop('completed_at',None)
+    elif not old.get('completed'):
+        item['completed_at']=C.ts_now()
     revision = C.sha256_text(C.json_text({k: item[k] for k in ('samples', 'remaining', 'missing', 'completed')}))
     if revision != old.get('revision'):
         item.update(revision=revision, sync_status='pending', read_revision=None)

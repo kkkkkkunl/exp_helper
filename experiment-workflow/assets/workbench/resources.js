@@ -8,8 +8,10 @@ function resourceRail(){
  return '<hr><h5>资源库</h5>'+Object.values(libraries).map((l,i)=>({...l,order:i+1,...prefs[l.id]}))
  .filter(l=>!l.hidden).sort((a,b)=>a.order-b.order).map(l=>{
   const n=l.kind?l.kind+'库':'库/'+l.id
-  return B(l.icon+' '+l.name,'res:open:'+l.id,'',page===n&&!doc?'active':'')
- }).join('')+B('管理资源库','res:manage','sliders')
+  const glyph=({'🧪':'vial','🧬':'dna','🔬':'y','🐾':'paw','📁':'folder'})[l.icon]
+  const symbol=glyph?I(glyph):`<i aria-hidden="true">${esc(l.icon||'◇')}</i>`
+  return `<button title="${esc(l.name)}" data-act="res:open:${esc(l.id)}" class="${page===n&&!doc?'active':''}">${symbol}<span>${esc(l.name)}</span></button>`
+ }).join('')+'<button title="管理资源库" data-act="res:manage">'+I('layers')+'<span>管理资源库</span></button>'
 }
 function currentLibrary(){
  return Object.values(db.catalog.libraries).find(l=>page===(l.kind?l.kind+'库':'库/'+l.id))

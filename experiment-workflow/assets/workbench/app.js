@@ -2,6 +2,7 @@
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s))
 const esc=v=>String(v??'').replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))
 const icons={
+ bin:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
  lab:'M8 3h8M10 3v7L3 20q0 1 2 1h14q2 0 2-1l-7-10V3M7 15q3-2 5 0t5 0',
  home:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
  cal:'M4 5h16q1 0 1 1v14H3V6q0-1 1-1M7 3v4m10-4v4M3 10h18M7 14h2m3 0h2m-7 3h2',
@@ -10,7 +11,9 @@ const icons={
  dna:'M5 2c0 11 14 9 14 20M19 2c0 11-14 9-14 20M6 5h12M6 19h12M8 8h8m-8 8h8',
  y:'M3 4l7 8v9m11-17-7 8v9M6 2l6 7 6-7',
  folder:'M2 6V4h8l2 3h10v13H2V6M2 10h20',
- gear:'M9 4l1-2h4l1 2 3 1 2 3-1 3 1 3-1 4-4 1-1 3h-4l-1-3-4-1-1-4 1-3-1-3 2-3zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+ paw:'M8 13c2-4 6-4 8 0l3 4c2 5-4 4-7 3s-9 2-7-3zM6 10a2 3 0 1 1-4 0 2 3 0 1 1 4 0M22 10a2 3 0 1 1-4 0 2 3 0 1 1 4 0M11 6a2 3 0 1 1-4 0 2 3 0 1 1 4 0M17 6a2 3 0 1 1-4 0 2 3 0 1 1 4 0',
+ layers:'M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
+ gear:'M9 5l1-3h4l1 3 2 1 3-.5 2 3.5-2 2v2l2 2-2 3.5-3-.5-2 1-1 3h-4l-1-3-2-1-3 .5-2-3.5 2-2v-2L2 9l2-3.5 3 .5zM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
  bell:'M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3zM10 21h4',
  plus:'M5 12h14M12 5v14',close:'M6 6l12 12M6 18L18 6',arrow:'M9 6l6 6-6 6',back:'M15 6l-6 6 6 6',
@@ -77,17 +80,17 @@ const subsets=()=>[rows,rows.filter(r=>r.completed===false),rows.filter(r=>r.imp
 const segment=(arr,value,act)=>`<div class="segment">${arr.map((x,i)=>B(x,act+':'+i,'',x===value?'active':'')).join('')}</div>`
 const head=(t,action='',sub='')=>`<div class="heading"><div class="row"><h1>${esc(t)}</h1>${sub}</div>${action}</div>`
 const tag=(t,c='')=>`<span class="tag ${c}">${esc(t)}</span>`
-function wave(j){
- let out=''
- for(let i=0;i<36;i++)out+=`<ellipse cx="${68+Math.sin(i/18)*13}" cy="60" rx="${61-i*.32}" ry="${16+i*.65}" transform="rotate(${j*37+i*3-45} 70 60)"/>`
- return `<svg class="wave" viewBox="0 0 140 120">${out}</svg>`
-}
 function shell(){
- $('#rail').innerHTML=`<div class="brand">${I('lab')}<span>Labfolio</span></div><h5>工作空间</h5>`+names.map((n,i)=>
- db.catalog&&i>=3&&i<=5?(i===3?resourceRail():''):
- (i===3?'<hr><h5>资源库</h5>':i===7?'<div class="foot"></div>':'')+`<button data-act="nav:${i}" title="${n}" class="${(i===2&&doc||page===n&&!doc)?'active':''}">${I(navIcons[i])}<span>${n}</span></button>`).join('')+
- `<div class="profile"><b class="avatar">LV</b><div>个人工作区<small>${labelMode()}</small></div></div>`
- $('#bar').innerHTML=`<button class="search" data-act="search">${I('search')}${offline?'搜索实验摘要…':'搜索实验、样本、引物、抗体…'}<kbd>Ctrl K</kbd></button>
+ const previousNav=$('#rail nav')
+ const offset=previousNav&&[previousNav.scrollLeft,previousNav.scrollTop]
+ const nav=i=>`<button data-act="nav:${i}" title="${names[i]}" class="${(i===2&&doc||page===names[i]&&!doc)?'active':''}">${I(navIcons[i])}<span>${names[i]}</span></button>`
+ const libraries=db.catalog?resourceRail():'<hr><h5>资源库</h5>'+[3,4,5].map(nav).join('')
+ $('#rail').innerHTML=`<div class="brand" title="${labelMode()}">${I('lab')}<span>Labfolio</span></div>
+ <nav aria-label="工作台导航"><h5>工作空间</h5>${[0,1,2].map(nav).join('')}${libraries}<hr>${nav(6)}</nav>
+ <div class="foot">${nav(7)}</div>`
+ if(offset)$('#rail nav').scrollTo(...offset)
+ $('#bar').innerHTML=`<button class="search" data-act="search" aria-label="搜索" title="搜索 (Ctrl K)">${I('search')}<span class="clip">${offline?'搜索实验摘要…':'搜索实验、样本、引物、抗体…'}</span><kbd>Ctrl K</kbd></button>
+ ${doc||!['工作台','设置'].includes(page)?tag(labelMode()):''}
  <select id="scope" aria-label="项目范围">${options([['','全部项目'],...db.projects.map(p=>[p.id,p.name+(db.projects.some(q=>q!==p&&q.name===p.name)?' · '+p.root:'')+(p.error?' · 离线':'')])],scope)}</select>
  ${icon('bell','alerts','库存提醒')}${offline?B('重试连接','connect','doc','primary'):B('新建实验','new','plus','primary')}
  ${!offline?B('AI 助手','assistant','ai'):''}`
@@ -104,13 +107,13 @@ function table(list,recent=false){
   const name=r.p.name+(db.projects.some(p=>p!==r.p&&p.name===r.p.name)?' · '+r.p.id.slice(0,6):'')
   const completion=offline||r.p.error||r.readonly||typeof r.completed!=='boolean'?'':`<input type="checkbox" data-act="complete:${i}" aria-label="实验完成 · ${esc(r.title)}" title="标记实验执行结束，保留步骤进度" ${r.completed?'checked':''}> `
   const values=[recordLink(r)+icon('copy','path:'+i,'查看原件路径')+(r.warning?tag(r.warning,'warn'):''),esc(name),purpose,completion+statusTag(r),esc(r.actual||'未填写'),
-    star+(offline||r.p.error||r.readonly||typeof r.important!=='boolean'?'':`<input type="checkbox" data-act="star:${i}" aria-label="重要 · ${esc(r.title)}" ${r.important?'checked':''}>`)]
+    offline||r.p.error||r.readonly||typeof r.important!=='boolean'?star:`<input class="importance" type="checkbox" data-act="star:${i}" title="${star} · 切换重要程度" aria-label="重要 · ${esc(r.title)}" ${r.important?'checked':''}>`]
   return '<tr>'+values.map((v,j)=>`<td data-label="${columns[j]}">${v}</td>`).join('')+'</tr>'
  }).join('')+'</tbody></table></div>'
 }
 const statusTag=r=>(r.completed===true?tag('已完成','dim'):r.completed===false?tag('● 进行中'):tag('请核对完成属性','warn'))
 const recordLink=r=>offline&&!r.p.error?`<a class="name" href="${esc(db.default==='Obsidian'?r.obsidian:r.uri)}">${I('doc')} ${esc(r.title)}</a>`:B(r.title,'read:'+rows.indexOf(r),'doc','name')
-const statCards=()=>`<div class="grid">${subsets().map((list,i)=>`<button data-act="filter:${i}" class="stat" style="--t:${['#e2f3ed','#e7effd','#fdf0d9','#efeafc'][i]};--c:${['#367e66','#537bc0','#bd852d','#8163b7'][i]}"><span>${I(['lab','clock','star','check'][i])}${categories[i]}</span><b>${list.length}</b>${wave(i)}</button>`).join('')}</div>`
+const statCards=()=>`<div class="grid">${subsets().map((list,i)=>`<button data-act="filter:${i}" class="stat"><span>${categories[i]}</span><b>${list.length}</b></button>`).join('')}</div>`
 function conflict(e){
  const precise=x=>!x.cancelled&&!x.period&&x.time&&(x.end||x.minutes)
  if(!precise(e))return false
@@ -144,7 +147,7 @@ function calendar(){
  const start=mode==='日'?dt:plus(anchor,-((anchor.getDay()+6)%7))
  const count=month?7*Math.ceil(((anchor.getDay()+6)%7+new Date(dt.getFullYear(),dt.getMonth()+1,0).getDate())/7):mode==='周'?7:1
  const turn=(n,arrow,label)=>'<span data-day="'+day(calendarPage(dt,mode,n))+'">'+icon(arrow,'calendarPage:'+n,label+mode)+'</span>'
- let html='<div class="line">'+segment(calendarModes,mode,'calendarMode')+'<b>'+sel+'</b><div class="row">'+turn(-1,'back','上一')+B('今天','calendarPage:0','','ghost')+turn(1,'arrow','下一')+'</div></div><div class="week">'
+ let html='<div class="line calendar-tools">'+segment(['小时','上下午'],period,'period')+'<b>'+sel+'</b><div class="row">'+turn(-1,'back','上一')+B('今天','calendarPage:0','','ghost')+turn(1,'arrow','下一')+'</div></div><div class="week">'
  for(let i=0;i<count;i++){
   const d=plus(start,i),v=day(d),total=events.filter(x=>x.date===v).length
   const label=(i<7?'周'+'日一二三四五六'[d.getDay()]:'')+'<b>'+(month&&d.getMonth()!==dt.getMonth()?d.getMonth()+1+'/':'')+d.getDate()+'</b>'
@@ -164,28 +167,57 @@ function calendar(){
  let group=tasks.filter(t=>t.p===e.p&&(e.experiment?t.eid===e.experiment:e.plan?t.plan===e.plan:t.event===e.id))
  return `<div class="event" draggable="${!offline&&e.locked!==true&&!e.p.error}" data-index="${events.indexOf(e)}" style="--mark:${['#24856b','#537abb','#9c75ce'][i%3]}"><time>${esc(hr(e))}</time>${B(e.title,'event:'+events.indexOf(e),'','name grow')}${group.length?`<small>${progress(group)}</small>`:''}${e.locked===true?tag('已锁定'):''}${e.status_label?tag(e.status_label,'warn'):''}${conflict(e)?tag('时间冲突','warn'):tag(e.kind,['','blue','violet'][i%3])}</div>`}).join(''):empty('这一天还没有安排',offline?'':B('添加日程','addEvent','plus','ghost')))+recent
 }
-let timeline=false
+let timeline=false,showTaskBin=false,binTimer
+function taskBin(){
+ const now=Date.now()
+ const items=tasks.filter(t=>t.done&&!t.skipped&&!t.cancelled&&Date.parse(t.bin_until)>now)
+ items.sort((a,b)=>Date.parse(a.bin_until)-Date.parse(b.bin_until))
+ if(items.length){
+  // Long months can exceed the browser's maximum timer delay.
+  binTimer=setTimeout(()=>{
+   const card=$('[data-box="1"]')
+   if(card&&showTaskBin)card.outerHTML=box(1)
+  },Math.min(Date.parse(items[0].bin_until)-now,2147483647))
+ }
+ const list=items.map(t=>{
+  const i=tasks.indexOf(t),record=rows.find(r=>r.p===t.p&&r.eid===t.eid)
+  const source=[t.p.name,record?.title||t.eid,t.group].filter(Boolean).join(' · ')
+  const restore=!offline&&!t.p.error&&!t.p.readonly&&(t.eid?!!t.entry:!t.plan)
+  return `<div class="task"><div class="grow">${B(t.title,'task:'+i,'','name')}
+   <small>${esc(source)}</small><small>${esc(t.bin_until.slice(0,19).replace('T',' '))} 到期</small></div>
+   ${restore?B('撤销完成','toggle:'+i):''}</div>`
+ }).join('')
+ return '<p class="muted">已完成事项保留一个月，到期后自动移出。时间为北京时间。</p>'+
+  '<div class="tasks task-bin">'+(list||empty('回收站为空'))+'</div>'
+}
 function todo(){
+ clearTimeout(binTimer)
+ if(showTaskBin)return taskBin()
  const valid=tasks.filter(t=>t.eid||t.plan),count=valid.filter(t=>t.done).length
- let s=`<div class="line muted"><span>完成进度</span><span>${progress(valid)}</span></div><div class="bar"><div style="width:${100*count/(valid.length||1)}%"></div></div>`
- s+=B(timeline?'按实验分层':'按时间查看','taskView','','ghost')
+ let s=`<div class="completion"><span>完成进度</span><div class="bar"><div style="width:${100*count/(valid.length||1)}%"></div></div><span>${progress(valid)}</span></div>`
  const groups=new Map()
  const ordered=timeline?[...tasks].sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')):tasks
  for(const t of ordered){const k=timeline?(t.due||'未排期'):JSON.stringify([t.p.id,t.eid,t.plan,t.group||t.stage_key]);if(!groups.has(k))groups.set(k,[]);groups.get(k).push(t)}
  let out=''
- for(const entries of groups.values()){
+ for(const groupTasks of groups.values()){
+  const entries=groupTasks.filter(t=>!t.done)
+  if(!entries.length)continue
   let x=entries[0],r=rows.find(r=>r.eid===x.eid&&x.p===r.p)
-  out+='<strong>'+esc(timeline?x.due||'未排期':x.p.name+' · '+(x.group||x.stage_key||(x.eid||x.plan?'':'独立待办')))+'</strong>'
-  if(!timeline&&r)out+=`<div class="line">${recordLink(r)}<small>${progress(entries)}</small></div>`
-  else if(!timeline&&x.plan)out+='<div class="line"><b>实验计划</b><small>'+progress(entries)+'</small></div>'
-  out+=entries.map(t=>`<div class="task"><input aria-label="完成 ${esc(t.title)}" type="checkbox" data-act="toggle:${tasks.indexOf(t)}" ${t.done?'checked':''} ${offline||t.skipped||t.cancelled||t.p.error||(t.plan&&!t.eid)?'disabled':''}>${B(t.title,'task:'+tasks.indexOf(t),'','name grow '+(t.done?'strike':''))}${t.status_label?tag(t.status_label,'warn'):''}<small>${esc(t.cancelled?'已取消安排':t.skipped?'已跳过':t.done?'已完成':t.due===today()?'今天':t.due||'待排期')}</small></div>`).join('')
+  const group=x.group||x.stage_key||(x.eid||x.plan?'':'独立待办')
+  out+='<strong>'+esc(timeline?x.due||'未排期':[x.p.name,group].filter(Boolean).join(' · '))+'</strong>'
+  if(!timeline&&r)out+=`<div class="line">${recordLink(r)}<small>${progress(groupTasks)}</small></div>`
+  else if(!timeline&&x.plan)out+='<div class="line"><b>实验计划</b><small>'+progress(groupTasks)+'</small></div>'
+  out+=entries.map(t=>`<div class="task"><input aria-label="完成 ${esc(t.title)}" type="checkbox" data-act="toggle:${tasks.indexOf(t)}" ${offline||t.skipped||t.cancelled||t.p.error||t.p.readonly||(t.plan&&!t.eid)?'disabled':''}>${B(t.title,'task:'+tasks.indexOf(t),'','name grow')}${t.status_label?tag(t.status_label,'warn'):''}<small>${esc(t.cancelled?'已取消安排':t.skipped?'已跳过':t.due===today()?'今天':t.due||'待排期')}</small></div>`).join('')
  }
  return s+'<div class="tasks">'+(out||empty('暂无待办',offline?'':B('添加待办','addTask','plus','ghost')))+'</div>'
 }
 function box(i){
- const edges=[segment(['小时','上下午'],period,'period')+(offline?'':icon('plus','addEvent','添加日程')),offline?'':icon('plus','addTask','添加待办'),B('查看全部','filter:0','arrow','ghost'),B('查看全部','filter:2','arrow','ghost'),B('查看全部','alerts','arrow','ghost')]
+ const taskActions=showTaskBin?B('返回待办','taskBin','back','ghost'):
+  B(timeline?'按实验分层':'按时间查看','taskView','','ghost')+B('回收站','taskBin','bin','ghost')+(offline?'':icon('plus','addTask','添加待办'))
+ const edges=[segment(calendarModes,calendarMode(),'calendarMode')+(offline?'':icon('plus','addEvent','添加日程')),taskActions,B('查看全部','filter:0','arrow','ghost'),B('查看全部','filter:2','arrow','ghost'),B('查看全部','alerts','arrow','ghost')]
  let inside=[calendar,todo,()=>table(rows.filter(r=>r.recent>0).sort((a,b)=>b.recent-a.recent).slice(0,4),true),()=>subsets()[2].slice(0,5).map(r=>`<div class="item">${I('star')}<div class="grow">${recordLink(r)}</div>${statusTag(r)}</div>`).join('')||empty('尚未标记重要实验'),()=>alertList(5)][i]()
- return `<section class="card" data-box="${i}" style="grid-column:span ${db.layout.sizes?.[i]||[7,5,12,6,6][i]}"><div class="line"><h2>${I(['cal','task','clock','star','bell'][i])}${titles[i]} ${i===1?tag(tasks.filter(active).length):''}</h2><div class="row">${edges[i]}</div></div>${inside}</section>`
+ const title=i===1&&showTaskBin?I('bin')+'回收站':I(['cal','task','clock','star','bell'][i])+titles[i]+(i===1?' '+tag(tasks.filter(active).length):'')
+ return `<section class="card" data-box="${i}" style="grid-column:span ${db.layout.sizes?.[i]||[7,5,12,6,6][i]}"><div class="line"><h2>${title}</h2><div class="row">${edges[i]}</div></div>${inside}</section>`
 }
 function alertList(n){return alerts.slice(0,n).map(a=>`<div class="item"><div class="grow">${esc(a.label)} <small>${esc(a.kind+' · '+a.p.name)}</small></div>${tag(a.flags.join(' · '),'warn')}${offline?`<a href="${esc(a.uri)}">原件</a>`:''}</div>`).join('')||empty('暂无库存与有效期提醒')}
 function render(){
@@ -250,7 +282,7 @@ async function update(op,a){
  if(db.calendarWarnings?.length)toast(db.calendarWarnings.join('、'))
 }
 const mutation=(op,t,opt={})=>update(op,{project:t.p.id,rev:t.p.rev,id:t.id,...opt})
-function go(n){if(doc)leaveDoc();doc=null;page=n;query='';close();render();scrollTo(0,0)}
+function go(n){if(doc)leaveDoc();doc=null;page=n;showTaskBin=false;query='';close();render();scrollTo(0,0)}
 function editDate(e){
  if(offline)return connect()
  form('调整日程 · '+e.title,input('date','日期',e.date,'date','required')+`<label><span><input type="checkbox" name="only"> 提前时仅调整当前步骤</span></label><small>默认等距移动同一实验后续未执行的安排。冲突会在日历中标出。</small>`,d=>mutation('move',e,{date:d.date,only:!!d.only}))
@@ -311,6 +343,7 @@ function projectControls(f,busy){
 async function act(code,el){
  let [op,id,arg]=code.split(':'),i=Number(id),r=rows[i],t=tasks[i],e=events[i],p=db.projects[i]
  if(op==='taskView'){timeline=!timeline;return render()}
+ if(op==='taskBin'){showTaskBin=!showTaskBin;return render()}
  if(op==='close')return close()
  if(!offline&&writing)return
  if(!offline&&op==='upgrade')return updateAction(id,arg,el)
@@ -444,7 +477,12 @@ async function act(code,el){
  if(op==='move')return editDate(e)
  if(op==='cancel_event'){if(confirm('取消日程？保留实验原件。'))return mutation(op,e);return}
  if(op==='addEvent'||op==='addTask')return addTask(op)
- if(op==='toggle')return mutation(op,t)
+ if(op==='toggle'){
+  if(t.done&&!(Date.parse(t.bin_until)>Date.now()))return render()
+  await mutation(op,t)
+  if(t.done)toast('已恢复到待办事项')
+  return
+ }
  if(op==='schedule')return addTask('schedule',t)
  if(op==='divide'){const title=prompt('拆出步骤的名称');if(title)return mutation(op,t,{title});return}
  if(op==='join'||op==='combine'){
