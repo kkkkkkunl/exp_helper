@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import secrets
+import sys
 import threading
 import urllib.request
 from urllib.parse import urlsplit
@@ -73,7 +74,8 @@ class Updates:
         self.offers = {}
 
     def targets(self):
-        yield 'desktop', 'Labfolio', Path(__file__).resolve().parents[2], (), None, None
+        if sys.platform!='darwin':
+            yield 'desktop', 'Labfolio', Path(__file__).resolve().parents[2], (), None, None
         personal = Path.home()/'.agents/skills'
         if (personal/'.update-exp.json').exists() or any((personal/n).exists() for n in R.TRIO):
             yield 'workflow', '个人全局', personal, R.TRIO, None, None
@@ -170,6 +172,8 @@ class Updates:
 
     def dispatch(self, a):
         action = a['action']
+        if sys.platform=='darwin' and action in ('local','previous'):
+            raise ValueError('请使用对应架构的 macOS 应用包更换版本')
         if action=='install':
             return self.install(a['tokens'])
         if action=='local':

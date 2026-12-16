@@ -3,6 +3,7 @@ from pathlib import Path
 import uuid
 import re
 import json
+import sys
 
 import _common as C
 import desk_assistant as AI
@@ -15,6 +16,9 @@ from conversation_skill import load as skill_rules
 
 
 def pick_file():
+    if sys.platform == 'darwin':
+        import desk_macos
+        return desk_macos.choose('file','选择助手资料（默认仅本地）')
     import tkinter as tk
     from tkinter import filedialog
     root=tk.Tk()

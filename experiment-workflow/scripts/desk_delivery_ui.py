@@ -1,6 +1,5 @@
 """Single-tab and filtered-list export commands."""
 from pathlib import Path
-import os
 from tkinter import filedialog, messagebox, simpledialog
 import desk_workspace as D
 import desk_export as X
@@ -56,5 +55,5 @@ class Delivery:
             settings['hide']=messagebox.askyesno('隐私','隐藏内部属性与路径？')
             path,m = X.delivery(records,dest,fmt,**settings)
             if fmt=='pdf':
-                os.startfile(str(path/'实验记录.pdf'))
+                D.open_item(path/'实验记录.pdf')
         messagebox.showinfo('存在缺件' if m['missing'] else '导出完成',str(path)+'\n'+'\n'.join(m['missing']))

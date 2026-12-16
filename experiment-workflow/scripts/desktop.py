@@ -1,5 +1,6 @@
-"""Windows 实验工作台。保持原工作流和只读检查不加载 GUI。"""
+"""Windows 与 macOS 实验工作台。保持原工作流和只读检查不加载 GUI。"""
 import argparse
+import sys
 import _common as C
 
 
@@ -25,11 +26,18 @@ def main():
         return
     from workbench import Desk, serve
     desk = Desk(desktop=not args.browser)
-    for root in args.projects:
-        desk.register(root)
     import desk_connector
+    with C.FileLock(desk.home/'workbench.lock'):
+        for root in args.projects:
+            desk.register(root)
     desk_connector.prepare(desk)
-    desk.snapshot(True,summary_only=True)
+    with C.FileLock(desk.home/'workbench.lock'):
+        try:
+            desk.snapshot(True,summary_only=True)
+        except (OSError,C.SkillError) as error:
+            if sys.platform!='darwin':
+                raise
+            desk.export_error=str(error)
     serve(desk)
 
 

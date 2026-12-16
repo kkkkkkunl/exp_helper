@@ -20,6 +20,8 @@ NAME = 'LabfolioConnector'
 
 
 def desktop():
+    if sys.platform == 'darwin':
+        return Path.home()/'Desktop'
     buf = ctypes.create_unicode_buffer(32768)
     if ctypes.windll.shell32.SHGetFolderPathW(None,16,None,0,buf):
         raise C.SkillError('不能定位桌面')
@@ -30,6 +32,8 @@ def destination(desk):
     cfg = desk.cfg
     if cfg.get('customDir'):
         return Path(cfg['dir'])
+    if sys.platform == 'darwin':
+        return desktop()
     places = [desktop()]
     if cfg.get('verifiedPage') and owned(desk,Path(cfg['verifiedPage'])):
         return Path(cfg['verifiedPage']).parent
@@ -61,6 +65,9 @@ def owned(desk,path):
 
 
 def rsa(home, nonce=''):
+    if sys.platform == 'darwin':
+        import desk_macos
+        return desk_macos.rsa(home, nonce)
     # The private key is kept in the current Windows user's cryptographic provider.
     script = """
 $ErrorActionPreference='Stop'
@@ -82,6 +89,9 @@ $r.Dispose()
 
 
 def configure(desk,mode):
+    if sys.platform == 'darwin':
+        import desk_macos
+        return desk_macos.configure(desk,mode)
     import winreg
     file=desk.home/'connector.json'
     info=D.read(file,{})
@@ -110,6 +120,9 @@ def configure(desk,mode):
 
 
 def prepare(desk):
+    if not desk.isolated and sys.platform == 'darwin':
+        import desk_macos
+        return desk_macos.prepare(desk)
     if desk.isolated or os.name!='nt':
         return
     file=desk.home/'connector.json'
@@ -123,6 +136,14 @@ def prepare(desk):
                 ctypes.windll.user32.MessageBoxW(None,'未能启用登录连接，HTML 仅显示摘要。'+str(exc),'实验工作台',0x30)
         else:
             D.save(file,dict(disabled=True))
+
+
+def allow_pair(code):
+    message='仅当本机浏览器显示相同配对码 '+code+' 时允许。授权此浏览器读写登记项目及使用助手。'
+    if sys.platform == 'darwin':
+        import desk_macos
+        return desk_macos.confirm(message)
+    return ctypes.windll.user32.MessageBoxW(None,message,'实验工作台',0x40034)==6
 
 
 class Broker:
@@ -143,7 +164,10 @@ class Broker:
             if time.monotonic()-self.last<0.25:
                 return {}
             self.last=time.monotonic()
-            return dict(signature=rsa(self.file.parent,nonce))
+            try:
+                return dict(signature=rsa(self.file.parent,nonce))
+            except (OSError, C.SkillError, subprocess.SubprocessError):
+                return {}
 
     def login(self,data,desk):
         now=time.monotonic()
@@ -165,13 +189,13 @@ class Broker:
                 if not re.fullmatch('[a-f0-9]{64}',key):
                     return {}
                 code=C.sha256_text(key)[:8]
-                if ctypes.windll.user32.MessageBoxW(None,
-                    '仅当本机浏览器显示相同配对码 '+code+' 时允许。授权此浏览器读写登记项目及使用助手。','实验工作台',0x40034)!=6:
+                if not allow_pair(code):
                     return {}
-                clients.append(key)
-                if D.read(self.file).get('disabled'):
-                    return {}
-                D.save(self.file,info)
+                with C.FileLock(self.file.parent/'connector.lock'):
+                    if D.read(self.file)!=info:
+                        return {}
+                    clients.append(key)
+                    D.save(self.file,info)
             elif not any(hmac.compare_digest(hmac.new(k.encode(),nonce.encode(),hashlib.sha256).hexdigest(),
                                              data.get('proof','')) for k in clients):
                 return {}
@@ -180,5 +204,10 @@ class Broker:
             self.sessions[token]=now+12*3600
             return dict(token=token)
 
+    def active(self):
+        info=D.read(self.file,{})
+        return (not info.get('disabled') and info.get('port')==self.port and
+                info.get('generation')==self.info.get('generation'))
+
     def valid(self,token):
-        return self.sessions.get(token,0)>time.monotonic()
+        return self.sessions.get(token,0)>time.monotonic() and self.active()

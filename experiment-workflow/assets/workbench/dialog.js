@@ -114,7 +114,7 @@ async function openAssistant(){
   <div id="chatLog" role="log">${history||empty(s.model?'输入消息，继续当前会话':'模型未启用，可在「会话与设置」中选择或添加模型')}</div>
   <div id="planPanel"></div>
   <p role="status" class="message">${esc(s.notice||(!s.model?'模型未启用':''))}</p>
-  <div class="row"><textarea id="prompt" rows="2" class="grow" placeholder="输入消息，Ctrl + Enter 发送">${esc(draft)}</textarea>${button('发送','send','primary')}</div>`
+  <div class="row"><textarea id="prompt" rows="2" class="grow" placeholder="输入消息，${db.macOS?'⌘':'Ctrl'} + Enter 发送">${esc(draft)}</textarea>${button('发送','send','primary')}</div>`
   const settings=$('#chatSettings')
   if(panel==='settings'){
    settings.innerHTML=`<div class="row">${select('model','当前模型',[['','关闭模型'],...s.models],s.model)}${button('切换模型','model')}${button('新增模型','profile')}${button('测试连接','test')}</div>
@@ -223,7 +223,7 @@ async function openAssistant(){
   finally{busy=false;if(root.isConnected&&$('#prompt')){$('#prompt').disabled=false;panel().inert=false}}
  }
  root.onclick=e=>{const key=e.target.closest('[data-chat]')?.dataset.chat;if(key)run(...key.split(':')).catch(fail)}
- root.onkeydown=e=>{if(e.target.id==='prompt'&&e.key==='Enter'&&e.ctrlKey){e.preventDefault();run('send').catch(fail)}}
+ root.onkeydown=e=>{if(e.target.id==='prompt'&&e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();run('send').catch(fail)}}
  pane.ondragover=e=>e.preventDefault()
  pane.ondrop=async e=>{
   e.preventDefault()

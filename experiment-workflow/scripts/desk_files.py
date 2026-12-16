@@ -313,6 +313,16 @@ def save_material(p,item,home,roots=()):
 def locate(path,digest,operation):
     if not verified(path,dict(sha256=digest)):
         raise C.SkillError('原件缺失或已变化，请重新定位')
+    if sys.platform == 'darwin':
+        import desk_macos
+        if operation=='folder':
+            return desk_macos.open_item(path,'-R')
+        if operation=='choose':
+            app=desk_macos.choose('app','选择打开原件的应用')
+            if app:
+                return desk_macos.open_item(path,'-a',app)
+            raise C.SkillError('已取消选择')
+        raise C.SkillError('未知文件操作')
     if os.name!='nt':
         raise C.SkillError('当前系统不支持 Windows 文件菜单')
     if operation=='folder':

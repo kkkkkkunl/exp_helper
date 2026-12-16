@@ -212,13 +212,16 @@ def target(p,session,value):
 
 def shell_open(f,mode):
     if mode=='目录':
-        os.startfile(str(f.parent))
+        D.open_item(f.parent)
     elif mode=='Obsidian':
-        os.startfile(D.locate(f,mode))
+        D.open_item(D.locate(f,mode))
     elif mode=='Excel' and f.suffix.lower()=='.xlsx':
+        if sys.platform=='darwin':
+            import desk_macos
+            return desk_macos.open_item(f,'-a','Microsoft Excel')
         os.startfile('excel.exe',arguments=subprocess.list2cmdline([str(f)]))
     elif f.suffix.lower() in (IMAGE | set('.md .pdf .csv .doc .docx .xlsx .xls .ppt .pptx .txt .zip .7z .rar .tsv .raw .czi .nd2 .mp4 .mov .avi .mp3 .wav .xml .json .fcs .lif .scn .svs .mzml .rds .opju .pzfx .ab1'.split())):
-        os.startfile(str(f))
+        D.open_item(f)
     else:
         raise C.SkillError('未识别的文件类型，请在文件夹中核对后打开')
 
@@ -243,7 +246,7 @@ class Desk:
         self.isolated=home is not None
         self.cfg.setdefault('roots',{})
         self.cfg.setdefault('dir',str(self.home/'Documents'))
-        if not home and os.name=='nt':
+        if not home and (os.name=='nt' or sys.platform=='darwin'):
             self.cfg['dir']=str(connector.destination(self))
         if not self.config.exists():
             for path in D.read(self.home/'layout.json',{}).get('projects',[]):
@@ -258,10 +261,18 @@ class Desk:
     def page(self):
         return Path(self.cfg['dir'])/'实验工作台.html'
 
+    def has_page(self):
+        try:
+            return self.page.is_file()
+        except OSError as error:
+            # A denied Desktop must not turn a successful record write into an error.
+            self.export_error=str(error)
+            return False
+
     def reload(self):
         current=D.read(self.config)
         if current and current!=self.cfg:
-            if not self.isolated and not current.get('customDir') and os.name=='nt':
+            if not self.isolated and not current.get('customDir') and (os.name=='nt' or sys.platform=='darwin'):
                 current['dir']=str(connector.destination(self))
             self.cfg=current
             self.cache.clear()
@@ -335,10 +346,10 @@ class Desk:
                     block['coverageIncomplete']=True
         if changed or export or not self.last:
             self.last=C.now_cn().strftime('%Y-%m-%d %H:%M')
-        view=dict(projects=projects,at=self.last,default=self.open_mode(),
+        view=dict(projects=projects,at=self.last,default=self.open_mode(),macOS=sys.platform=='darwin',
                   calendarViews=self.cfg.get('calendarViews',{}),
                   layout=self.cfg.get('layout',{}),mode='desktop' if self.desktop else 'browser')
-        if export or changed and self.page.is_file():
+        if export or changed and self.has_page():
             if export and summary_only:
                 self.export(view)
             else:
@@ -474,7 +485,7 @@ class Desk:
                     if merged!=disk or self.draft_path(s['id']).exists():
                         D.save(self.draft_path(s['id']),s)
                     self.cache.clear()
-                    self.snapshot(self.page.exists())
+                    self.snapshot(self.has_page())
                     return dict(s,dirty=merged!=disk)
             s['text']=a['text']
             s['position']=a.get('position',s.get('position',0))
@@ -505,7 +516,7 @@ class Desk:
                 s=E.open_existing(p,receipt['experiment'])
                 s['position']=candidate['position']
                 self.cache.clear()
-                self.snapshot(self.page.exists())
+                self.snapshot(self.has_page())
         if op=='new' and not s.get('readonly'):
             D.save(self.draft_path(s['id']),s)
         self.sessions[s['id']]=s
@@ -542,7 +553,7 @@ class Desk:
         if op=='resource':
             R.change(self,a)
             self.cache.clear()
-            result=self.snapshot(self.page.exists())
+            result=self.snapshot(self.has_page())
             if a['action']=='move':
                 result['calendarWarnings']=[x['title']+' · '+x['conflict']
                     for x in result['catalog']['events'] if x.get('conflict')]
@@ -563,7 +574,7 @@ class Desk:
             result=desk_dialog.dispatch(self,a)
             if result.get('updated') or result.get('receipt',{}).get('status') in ('done','review','pending'):
                 self.cache.clear()
-                self.snapshot(self.page.exists())
+                self.snapshot(self.has_page())
             return result
         if op=='connector' and not self.isolated and a['mode'] in ('enable','disable','remove'):
             connector.configure(self,a['mode'])
@@ -612,7 +623,7 @@ class Desk:
             view=self.snapshot(True)
             if view['exportError']:
                 raise C.SkillError(view['exportError'])
-            os.startfile(str(self.page))
+            D.open_item(self.page)
             return True
         elif op=='tools':
             allowed={'日历','实验','模板','样本','抗体','引物','储存','设置','工作台'}
@@ -676,6 +687,9 @@ class Desk:
                     return X.read(f,preview=True)[:500]
                 if op=='image' and suffix in IMAGE and f.stat().st_size<40_000_000:
                     if suffix in ('.tif','.tiff'):
+                        if sys.platform=='darwin':
+                            import desk_pdf
+                            return 'data:image/png;base64,'+base64.b64encode(desk_pdf.thumbnail(f)).decode()
                         import tempfile
                         with tempfile.TemporaryDirectory(dir=self.home) as tmp:
                             out=Path(tmp)/'view.png'
@@ -702,7 +716,7 @@ class Desk:
             else:
                 calendar_warnings=S.apply(p,a)
         self.cache.clear()
-        result=self.snapshot(self.page.exists() or op=='prefs')
+        result=self.snapshot(self.has_page() or op=='prefs')
         if calendar_warnings:
             result['calendarWarnings']=calendar_warnings
         return result
@@ -710,6 +724,9 @@ class Desk:
 
 def choose_folder(existing=False):
     try:
+        if sys.platform=='darwin':
+            import desk_macos
+            return desk_macos.choose('folder','选择已有项目文件夹' if existing else '选择新项目空目录')
         from tkinter import Tk, filedialog
         root=Tk()
         try:
@@ -767,7 +784,7 @@ def serve(desk,show=True,broker=None):
                     n=int(self.headers.get('Content-Length','0'))
                     if 0<n<1024:
                         return self.answer(json.dumps(broker.login(json.loads(self.rfile.read(n)),desk)))
-                except (ValueError,KeyError,TypeError):
+                except (ValueError,KeyError,TypeError,C.SkillError,OSError,subprocess.SubprocessError):
                     pass
                 return self.answer('{}',403)
             if (self.path!='/api' or self.headers.get('Host')!=address or
@@ -801,13 +818,30 @@ def serve(desk,show=True,broker=None):
     if broker:
         server.timeout=1
         try:
-            while not D.read(broker.file,{}).get('disabled',True):
+            while broker.active():
                 server.handle_request()
         finally:
             server.server_close()
         return
     edge=Path(os.getenv('ProgramFiles(x86)',''))/'Microsoft/Edge/Application/msedge.exe'
-    if desk.desktop and edge.exists():
+    if sys.platform=='darwin' and not desk.desktop:
+        D.open_item(url)
+    elif desk.desktop and sys.platform=='darwin':
+        try:
+            import desk_mac_window
+            worker=threading.Thread(target=server.serve_forever,daemon=True)
+            worker.start()
+            try:
+                desk_mac_window.show(url)
+            finally:
+                server.shutdown()
+        except Exception as error:
+            print('无法打开独立窗口，改用默认浏览器：',type(error).__name__,file=sys.stderr)
+            D.open_item(url)
+        else:
+            server.server_close()
+            return
+    elif desk.desktop and edge.exists():
         subprocess.Popen([str(edge),'--app='+url,'--window-size=1440,940'])
     else:
         webbrowser.open(url)
@@ -845,7 +879,7 @@ def main():
             desk.desktop=desk.cfg.get('preferred')=='桌面'
     if a.mode=='refresh':
         if not a.quiet and (first or desk.cfg.get('auto')):
-            os.startfile(str(desk.page))
+            D.open_item(desk.page)
         C.emit({'html':str(desk.page),'projects':len(desk.cfg['roots'])})
     else:
         serve(desk)

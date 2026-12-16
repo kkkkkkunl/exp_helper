@@ -1,5 +1,6 @@
 """Native desktop shell. Only this layer imports Tk."""
 import os
+import sys
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from pathlib import Path
@@ -82,9 +83,10 @@ class Window(Editor,Planner,Stock,Templates,ChatPanel,Media,Recovery,Delivery,tk
                              '备份与恢复':self.backup_menu,'历史版本':self.history,'移至回收站':self.trash_record,
                              '恢复草稿':self.recover_draft,'复制实验':self.copy_record})
         self.actions.update({n:lambda n=n:self.navigate(n) for n in NAV})
-        self.keys = self.cfg.setdefault('keys',{'命令面板':'Control-k','关闭当前标签':'Control-w','刷新':'F5'})
-        if '保存当前记录' not in self.keys and 'Control-s' not in self.keys.values():
-            self.keys['保存当前记录'] = 'Control-s'
+        modifier = 'Command-' if sys.platform=='darwin' else 'Control-'
+        self.keys = self.cfg.setdefault('keys',{'命令面板':modifier+'k','关闭当前标签':modifier+'w','刷新':'F5'})
+        if '保存当前记录' not in self.keys and modifier+'s' not in self.keys.values():
+            self.keys['保存当前记录'] = modifier+'s'
         for name,key in self.keys.items():
             self.shortcut(name,key)
         self.theme(self.cfg.get('theme','随系统'))
@@ -130,14 +132,15 @@ class Window(Editor,Planner,Stock,Templates,ChatPanel,Media,Recovery,Delivery,tk
                 pass
         bg,fg,card = ('#202930','#e0e9ed','#303e48') if dark else ('#edf2f3','#203943','#ffffff')
         self.configure(bg=bg)
-        self.style.configure('.',background=bg,foreground=fg,fieldbackground=card,font=('Microsoft YaHei UI',10))
+        font = 'PingFang SC' if sys.platform=='darwin' else 'Microsoft YaHei UI'
+        self.style.configure('.',background=bg,foreground=fg,fieldbackground=card,font=(font,10))
         self.style.configure('TButton',background=card,padding=6)
         self.style.configure('Treeview',rowheight=29,background=card)
         self.style.map('TButton',background=[('active','#43786f')],foreground=[('active','white')])
         self.style.map('TCombobox',fieldbackground=[('readonly',card)],foreground=[('readonly',fg)])
         self.style.map('TNotebook.Tab',background=[('selected','#286961')],foreground=[('selected','white')])
         self.style.configure('TNotebook.Tab',padding=(10,6))
-        self.style.configure('Count.TButton',font=('Microsoft YaHei UI',12,'bold'),padding=10)
+        self.style.configure('Count.TButton',font=(font,12,'bold'),padding=10)
         self.colors = card,fg
         for tab in self.documents:
             self.nametowidget(tab).reader.configure(bg=card,fg=fg)
@@ -213,7 +216,7 @@ class Window(Editor,Planner,Stock,Templates,ChatPanel,Media,Recovery,Delivery,tk
     def launch(self,mode):
         row = self.documents.get(self.tabs.select())
         if row and row['path']:
-            os.startfile(D.locate(row['path'],mode))
+            D.open_item(D.locate(row['path'],mode))
 
     def open_record(self,row):
         for tab,old in self.documents.items():
@@ -351,7 +354,10 @@ class Window(Editor,Planner,Stock,Templates,ChatPanel,Media,Recovery,Delivery,tk
             button(bar,'重置布局',self.reset)
             button(bar,'备份与恢复',self.backup_menu)
             import desk_update
-            button(bar,'版本 '+desk_update.VERSION,lambda:desk_update.update_ui(self))
+            if sys.platform=='darwin':
+                ttk.Label(bar,text='Mac 预览版 '+desk_update.VERSION).pack(side='left')
+            else:
+                button(bar,'版本 '+desk_update.VERSION,lambda:desk_update.update_ui(self))
             for p in self.selected():
                 report = D.inspect(p)
                 ttk.Button(self.page,text=p.name+' · 本地 Skill（只读）',command=lambda p=p:self.local_skills(p)).pack(anchor='w')

@@ -35,7 +35,7 @@ async function authenticate(pair=false,quiet=false){
  }
  if(!result?.token){
   if(quiet)return false
-  $('#content').innerHTML='<h2>本机连接尚未授权</h2><p>首次配对将允许此浏览器读写登记项目。请核对 Windows 窗口显示的配对码。</p><button id="pair">授权此浏览器</button> <button id="summary">返回只读摘要</button>'
+  $('#content').innerHTML='<h2>本机连接尚未授权</h2><p>首次配对将允许此浏览器读写登记项目。请核对本机授权窗口显示的配对码。</p><button id="pair">授权此浏览器</button> <button id="summary">返回只读摘要</button>'
   $('#pair').onclick=()=>startWorkbench(true).catch(fail)
   $('#summary').onclick=()=>history.back()
   return false

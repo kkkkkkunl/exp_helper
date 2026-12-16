@@ -89,7 +89,7 @@ function shell(){
  <nav aria-label="工作台导航"><h5>工作空间</h5>${[0,1,2].map(nav).join('')}${libraries}<hr>${nav(6)}</nav>
  <div class="foot">${nav(7)}</div>`
  if(offset)$('#rail nav').scrollTo(...offset)
- $('#bar').innerHTML=`<button class="search" data-act="search" aria-label="搜索" title="搜索 (Ctrl K)">${I('search')}<span class="clip">${offline?'搜索实验摘要…':'搜索实验、样本、引物、抗体…'}</span><kbd>Ctrl K</kbd></button>
+ $('#bar').innerHTML=`<button class="search" data-act="search" aria-label="搜索" title="搜索 (${db.macOS?'⌘':'Ctrl'} K)">${I('search')}<span class="clip">${offline?'搜索实验摘要…':'搜索实验、样本、引物、抗体…'}</span><kbd>${db.macOS?'⌘':'Ctrl'} K</kbd></button>
  ${doc||!['工作台','设置'].includes(page)?tag(labelMode()):''}
  <select id="scope" aria-label="项目范围">${options([['','全部项目'],...db.projects.map(p=>[p.id,p.name+(db.projects.some(q=>q!==p&&q.name===p.name)?' · '+p.root:'')+(p.error?' · 离线':'')])],scope)}</select>
  ${icon('bell','alerts','库存提醒')}${offline?B('重试连接','connect','doc','primary'):B('新建实验','new','plus','primary')}
@@ -522,7 +522,7 @@ document.addEventListener('drop',async ev=>{
   render()
  }catch(err){fail(err)}
 })
-document.addEventListener('keydown',e=>{if(!modal.open&&e.ctrlKey&&e.key.toLowerCase()==='k'){e.preventDefault();act('search').catch(fail)}if(doc&&e.ctrlKey&&e.key.toLowerCase()==='s'){e.preventDefault();if(!modal.open){if(document.activeElement.dataset.prop)document.activeElement.blur();saveDoc().catch(fail)}}})
+document.addEventListener('keydown',e=>{if(!modal.open&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();act('search').catch(fail)}if(doc&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();if(!modal.open){if(document.activeElement.dataset.prop)document.activeElement.blur();saveDoc().catch(fail)}}})
 async function refresh(){
  if(modal.open||document.hidden)return
  if(doc)return checkDoc()

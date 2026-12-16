@@ -1,6 +1,7 @@
 """Version-bound delivery. Office is optional and never needed to edit records."""
 from pathlib import Path
 import os
+import sys
 import re
 import shutil
 import subprocess
@@ -27,6 +28,8 @@ def office(job):
         return desk_ooxml.word(job)
     if not job.get('template'):
         return desk_ooxml.ppt(job)
+    if sys.platform=='darwin':
+        raise C.SkillError('自定义 PowerPoint 模板依赖 Windows Office，请使用默认演示文稿导出')
     with tempfile.TemporaryDirectory() as temp:
         config = Path(temp)/'job.json'
         D.save(config,job)

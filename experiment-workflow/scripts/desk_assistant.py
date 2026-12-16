@@ -3,6 +3,7 @@ import ctypes
 from ctypes import wintypes as w
 import http.client
 import json
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 import uuid
@@ -18,8 +19,11 @@ class Credential(ctypes.Structure):
 
 
 def secret(key,value=None):
-    vault = ctypes.WinDLL('Advapi32',use_last_error=True)
     target = 'ExperimentDesk/'+C.safe_id(key)
+    if sys.platform == 'darwin':
+        import desk_macos
+        return desk_macos.secret(target,value)
+    vault = ctypes.WinDLL('Advapi32',use_last_error=True)
     if value is not None:
         raw = value.encode('utf-8')
         buffer = ctypes.create_string_buffer(raw)

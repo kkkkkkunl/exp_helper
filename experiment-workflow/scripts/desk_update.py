@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from zipfile import ZipFile
 import shutil
+import sys
 import uuid
 
 import _common as C
@@ -41,6 +42,8 @@ def preview(bundle,projects):
 
 
 def install(bundle,projects,report,home):
+    if sys.platform=='darwin':
+        raise C.SkillError('Mac 不支持安装 Windows 程序包')
     if not report['compatible'] or preview(bundle,projects)!=report:
         raise C.SkillError('兼容性检查失败或预览已变化')
     target=home/'versions'/uuid.uuid4().hex

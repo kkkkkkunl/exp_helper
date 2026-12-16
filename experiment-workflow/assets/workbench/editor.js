@@ -326,7 +326,7 @@ function renderDoc(){
   if(view===1&&!doc.readonly)content+=`<div class="tools">${B('添加段落','addText','plus')+B('插入表格','addTable','plus')+B('插入旧模板','insertTemplate','doc')+B('插入附件链接','insertLink','folder')}</div>`
  }
  $('#content').innerHTML=tabBar()+`<div class="heading doc-head"><div class="row">${icon('back','backDoc','返回')}<h2 class="clip">${esc(title)}</h2>${tag(db.projects.find(p=>p.id===doc.project)?.name||'')}</div><div class="row wrap">${view===2&&doc.experiment?'<label>'+propControl('important',fields)+' 重要</label>':''}${segment(modes,modes[view],'view')}${doc.readonly?'':B('暂停','pause')+B('提交最终结果','final_results')+B('保存','save','','primary')}</div></div>
- <div class="line" style="margin-bottom:12px"><small id="saveStatus">${esc(doc.readonly||((doc.dirty||doc.changed)?'编辑草稿':view===1?'点击段落编辑，双击单元格填写 · Ctrl+S 保存':'已载入 · '+(doc.experiment||'尚未正式保存')))}</small><div class="row">${doc.experiment?B('关键步骤','docTasks','task','ghost')+B('原件','original','folder','ghost'):''}</div></div><article class="paper card">${content}</article>`
+ <div class="line" style="margin-bottom:12px"><small id="saveStatus">${esc(doc.readonly||((doc.dirty||doc.changed)?'编辑草稿':view===1?'点击段落编辑，双击单元格填写 · '+(db.macOS?'⌘S':'Ctrl+S')+' 保存':'已载入 · '+(doc.experiment||'尚未正式保存')))}</small><div class="row">${doc.experiment?B('关键步骤','docTasks','task','ghost')+B('原件','original','folder','ghost'):''}</div></div><article class="paper card">${content}</article>`
  if(view===2)$('#source').oninput=e=>changed(e.target.value)
  if(doc.experiment){
   const ref={project:doc.project,eid:doc.experiment}
@@ -396,7 +396,7 @@ async function docAction(op,id,arg,el){
   setProp('completed',true)
   if(fields.has('completed_date')||!fields.has('completed_at'))setProp('completed_date',today())
   renderDoc()
-  return toast('已更新草稿，Ctrl+S 正式保存')
+  return toast('已更新草稿，'+(db.macOS?'⌘S':'Ctrl+S')+' 正式保存')
  }
  if(['freeze','sort','addRow','delRow','addCol','delCol'].includes(op))return tableAction(op,i)
  if(op==='photo'){photoIndex=i;photoScale=1;compare=false;return viewer()}

@@ -1,6 +1,7 @@
 """Read-only discovery and explicit version transitions."""
 import json
 import os
+import sys
 import sqlite3
 import re
 import uuid
@@ -22,7 +23,16 @@ def save(path, value):
 
 
 def home():
+    if sys.platform == 'darwin':
+        return Path.home()/'Library/Application Support/Labfolio'
     return Path(os.getenv('LOCALAPPDATA', Path.home())) / 'ExperimentDesk'
+
+
+def open_item(target):
+    if sys.platform == 'darwin':
+        import desk_macos
+        return desk_macos.open_item(target)
+    os.startfile(str(target))
 
 
 def identity(p):

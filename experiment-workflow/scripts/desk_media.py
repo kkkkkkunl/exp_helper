@@ -127,7 +127,7 @@ class Media:
                 box.configure(state='disabled')
                 box.pack(fill='both',expand=True)
             else:
-                os.startfile(str(path.parent if action==2 else path))
+                D.open_item(path.parent if action==2 else path)
 
     def gallery(self,images):
         i = choose(self,'选择图片',[p.name for p in images])

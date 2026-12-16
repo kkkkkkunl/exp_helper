@@ -1,6 +1,7 @@
-"""Compose identical A4 preview and print pages from Windows font rendering."""
+"""Compose A4 preview and print pages with the platform's font renderer."""
 from pathlib import Path
 import os
+import sys
 import tempfile
 import subprocess
 import desk_workspace as D
@@ -15,6 +16,11 @@ def compile_pages(target):
 
 def thumbnail(path):
     with tempfile.TemporaryDirectory() as tmp:
+        if sys.platform=='darwin':
+            dest=Path(tmp)/'preview.png'
+            subprocess.run(['/usr/bin/sips','-s','format','png','-Z','2000',str(path),'--out',str(dest)],
+                           capture_output=True,check=True,timeout=60)
+            return dest.read_bytes()
         helper=Path(__file__).with_name('pages.exe')
         if not helper.exists():
             helper=Path(tmp)/'pages.exe'
@@ -27,13 +33,17 @@ def thumbnail(path):
 def render(job):
     with tempfile.TemporaryDirectory() as tmp:
         folder=Path(tmp)
-        helper=Path(__file__).with_name('pages.exe')
-        if not helper.exists():
-            helper=folder/'pages.exe'
-            compile_pages(helper)
-        config=folder/'job.json'
-        D.save(config,job)
-        subprocess.run([helper,config],check=True,timeout=120,creationflags=subprocess.CREATE_NO_WINDOW)
+        if sys.platform=='darwin':
+            from desk_mac_pages import compose
+            compose(job,folder)
+        else:
+            helper=Path(__file__).with_name('pages.exe')
+            if not helper.exists():
+                helper=folder/'pages.exe'
+                compile_pages(helper)
+            config=folder/'job.json'
+            D.save(config,job)
+            subprocess.run([helper,config],check=True,timeout=120,creationflags=subprocess.CREATE_NO_WINDOW)
         images=sorted(folder.glob('*.jpg'))
         with open(job['output'],'xb') as out:
             offsets=[]
