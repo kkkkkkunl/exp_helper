@@ -6,10 +6,30 @@
 
 ### 模式一　Labfolio 桌面工作台
 
+#### Windows 安装
+
 适合在 **Windows x64** 上浏览记录、编辑文件和查看进度。**Labfolio 1.4.1** 已包含运行环境，日常离线查阅无需配置模型。以下两种安装方式任选一种。
 
 1. **安装版**适合固定电脑。下载 [ExperimentDesk-setup.exe](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/ExperimentDesk-setup.exe)，运行安装程序，选择安装位置，从桌面快捷方式启动。
 2. **便携版**适合免安装使用。下载 [ExperimentDesk-portable.zip](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/ExperimentDesk-portable.zip)，完整解压到独立文件夹，再运行 `ExperimentDesk.exe`。
+
+#### macOS 下载与安装（预览版）
+
+**Labfolio 1.4.1 的 Mac 版为预览版**，目标系统为 **macOS 13 及以上版本**。两版均内置 Python 运行环境，可单独安装。桌面版使用独立窗口，HTML 版使用默认浏览器。
+
+> **预览版限制**　这四个安装包尚未完成 Mac 真机验收、Developer ID 签名和 Apple 公证，系统可能阻止启动。请保留系统安全设置，先用演练项目试用。
+
+从屏幕左上角的苹果菜单打开「关于本机」，根据「芯片」或「处理器」选择对应行，再下载所需版本。
+
+| Mac 芯片 | 桌面版（预览版） | HTML 版（预览版） |
+| --- | --- | --- |
+| **Apple Silicon**（M 系列） | [下载桌面版 · arm64](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/Labfolio-1.4.1-macOS-arm64-desktop.zip) | [下载 HTML 版 · arm64](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/Labfolio-1.4.1-macOS-arm64-html.zip) |
+| **Intel** | [下载桌面版 · x86_64](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/Labfolio-1.4.1-macOS-x86_64-desktop.zip) | [下载 HTML 版 · x86_64](https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/Labfolio-1.4.1-macOS-x86_64-html.zip) |
+
+1. **安装应用**。双击 ZIP 解压，将 `Labfolio.app`（桌面版）或 `Labfolio HTML.app`（HTML 版）拖入「应用程序」，再双击启动。
+2. **打开项目**。在「设置」中选择空文件夹创建演练项目，或打开含 `experiment-project.yaml` 的已有项目。两版共用同一台 Mac 上的项目列表和设置。
+3. **使用桌面 HTML 文件**。允许访问桌面后，应用会生成 **实验工作台.html**。如需日后双击该文件直接编辑，请允许登录时启动本机连接。首次打开 HTML 时，核对浏览器和本机授权窗口的配对码，一致后再允许。
+4. **连接不可用时**，HTML 文件仅显示只读摘要。可重新打开应用进入编辑模式。使用 **⌘S** 保存、**⌘K** 搜索。更多说明见压缩包内的 `使用说明.md`。
 
 ### 建议的首次使用流程
 
