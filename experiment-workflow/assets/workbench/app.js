@@ -319,7 +319,7 @@ async function act(code,el){
   if(el.disabled||field.readOnly)return
   projectControls(f,true)
   try{
-   const path=await api('chooseFolder')
+   const path=await api('chooseFolder',{existing:f.dataset.projectAction==='addProject'})
    if(path&&session===token&&!reconnectTimer&&modal.open&&el.isConnected&&field.value===initial){
     field.value=path
     modal.querySelector('.message')?.remove()
@@ -380,9 +380,11 @@ async function act(code,el){
  if(op==='bridge'&&confirm('确定更改当前用户的登录连接组件？移除将同时清除已配对浏览器授权。'))return update('connector',{mode:id})
  if(op==='prefs')return form('启动偏好',select('preferred','默认入口',['自动','桌面','浏览器'],db.preferred)+select('default','点击记录名称时',['内置阅读','系统默认','Obsidian'],db.default)+input('dir','离线摘要目录',db.dir,'text','required')+`<label><span><input type="checkbox" name="auto" ${db.auto?'checked':''}> 每次调用 Skill 都打开摘要</span></label>`,d=>update('prefs',{...d,auto:!!d.auto}))
  if(op==='register'){
-  form(({addProject:'打开项目',create:'新建项目',scan:'扫描目录',locate:'重新定位'})[id],input('path',id==='create'?'新项目空目录':'本机文件夹路径','','text','required')+(id==='create'?B('浏览','browse','folder'):'')+'<small>仅登记本机项目。解除关联不会删除文件。</small>',d=>update(id,{path:d.path.trim().replace(/^"|"$/g,''),project:db.projects[Number(arg)]?.id}))
-  if(!offline&&id==='create'){
+  const pick=id==='create'||id==='addProject'
+  form(({addProject:'打开项目',create:'新建项目',scan:'扫描目录',locate:'重新定位'})[id],input('path',id==='create'?'新项目空目录':'本机文件夹路径','','text','required')+(pick?B('浏览','browse','folder'):'')+'<small>仅登记本机项目。解除关联不会删除文件。</small>',d=>update(id,{path:d.path.trim().replace(/^"|"$/g,''),project:db.projects[Number(arg)]?.id}))
+  if(!offline&&pick){
    const f=modal.querySelector('form'),submit=f.onsubmit
+   f.dataset.projectAction=id
    f.elements.path.oninput=()=>{
     if(f.elements.path.readOnly)return
     modal.querySelector('.message')?.remove()

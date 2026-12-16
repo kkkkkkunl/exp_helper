@@ -491,13 +491,13 @@ class Desk:
                 return self._dispatch(a)
         with ExitStack() as stack:
             # Separate from the workspace lock so browsing never blocks normal reads.
-            if a.get('op') in ('chooseFolder','create'):
+            if a.get('op') in ('chooseFolder','create','addProject'):
                 try:
                     stack.enter_context(C.FileLock(self.home/'project-picker.lock',timeout=0))
                 except C.SkillError as exc:
-                    raise C.SkillError('正在选择目录或创建项目，请先完成当前操作再重试。') from exc
+                    raise C.SkillError('正在选择目录、打开或新建项目，请先完成当前操作再重试。') from exc
                 if a['op']=='chooseFolder':
-                    return choose_folder()
+                    return choose_folder(existing=True) if a.get('existing') is True else choose_folder()
             stack.enter_context(C.FileLock(self.home/'workbench.lock'))
             self.reload()
             return self._dispatch(a)
@@ -679,14 +679,14 @@ class Desk:
         return result
 
 
-def choose_folder():
+def choose_folder(existing=False):
     try:
         from tkinter import Tk, filedialog
         root=Tk()
         try:
             root.withdraw()
             root.attributes('-topmost',True)
-            return filedialog.askdirectory(parent=root,title='选择新项目空目录',mustexist=True) or ''
+            return filedialog.askdirectory(parent=root,title='选择已有项目文件夹' if existing else '选择新项目空目录',mustexist=True) or ''
         finally:
             root.destroy()
     except Exception as exc:
