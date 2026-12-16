@@ -303,6 +303,11 @@ function taskDetail(t,i){
  (sam.length?'<small>无效或废弃会将相应样品移出共享库存，保留历史。</small>':'')+
  `<div class="actions">${actions}</div>`)
 }
+function projectControls(f,busy){
+ f.elements.path.readOnly=busy
+ f.querySelector('[data-act="browse"]').disabled=busy
+ f.querySelector('[type=submit]').disabled=busy||!f.elements.path.value.trim()
+}
 async function act(code,el){
  let [op,id,arg]=code.split(':'),i=Number(id),r=rows[i],t=tasks[i],e=events[i],p=db.projects[i]
  if(op==='taskView'){timeline=!timeline;return render()}
@@ -310,12 +315,16 @@ async function act(code,el){
  if(!offline&&writing)return
  if(!offline&&op==='upgrade')return updateAction(id,arg,el)
  if(!offline&&op==='browse'){
-  const field=el.closest('form').elements.path,initial=field.value,session=token
-  el.disabled=true
+  const f=el.closest('form'),field=f.elements.path,initial=field.value,session=token
+  if(el.disabled||field.readOnly)return
+  projectControls(f,true)
   try{
    const path=await api('chooseFolder')
-   if(path&&session===token&&!reconnectTimer&&modal.open&&el.isConnected&&field.value===initial)field.value=path
-  }catch(e){if(modal.open&&el.isConnected)fail(e)}finally{el.disabled=false}
+   if(path&&session===token&&!reconnectTimer&&modal.open&&el.isConnected&&field.value===initial){
+    field.value=path
+    modal.querySelector('.message')?.remove()
+   }
+  }catch(e){if(modal.open&&el.isConnected&&session===token)fail(e)}finally{projectControls(f,false)}
   return
  }
  if(op==='res')return resourceAction(id,arg)
@@ -370,7 +379,25 @@ async function act(code,el){
  if(offline)return connect()
  if(op==='bridge'&&confirm('确定更改当前用户的登录连接组件？移除将同时清除已配对浏览器授权。'))return update('connector',{mode:id})
  if(op==='prefs')return form('启动偏好',select('preferred','默认入口',['自动','桌面','浏览器'],db.preferred)+select('default','点击记录名称时',['内置阅读','系统默认','Obsidian'],db.default)+input('dir','离线摘要目录',db.dir,'text','required')+`<label><span><input type="checkbox" name="auto" ${db.auto?'checked':''}> 每次调用 Skill 都打开摘要</span></label>`,d=>update('prefs',{...d,auto:!!d.auto}))
- if(op==='register')return form(({addProject:'打开项目',create:'新建项目',scan:'扫描目录',locate:'重新定位'})[id],input('path',id==='create'?'新项目空目录':'本机文件夹路径','','text','required')+(id==='create'?B('浏览','browse','folder'):'')+'<small>仅登记本机项目。解除关联不会删除文件。</small>',d=>update(id,{path:d.path.trim().replace(/^"|"$/g,''),project:db.projects[Number(arg)]?.id}))
+ if(op==='register'){
+  form(({addProject:'打开项目',create:'新建项目',scan:'扫描目录',locate:'重新定位'})[id],input('path',id==='create'?'新项目空目录':'本机文件夹路径','','text','required')+(id==='create'?B('浏览','browse','folder'):'')+'<small>仅登记本机项目。解除关联不会删除文件。</small>',d=>update(id,{path:d.path.trim().replace(/^"|"$/g,''),project:db.projects[Number(arg)]?.id}))
+  if(!offline&&id==='create'){
+   const f=modal.querySelector('form'),submit=f.onsubmit
+   f.elements.path.oninput=()=>{
+    if(f.elements.path.readOnly)return
+    modal.querySelector('.message')?.remove()
+    projectControls(f,false)
+   }
+   f.onsubmit=async ev=>{
+    ev.preventDefault()
+    if(f.elements.path.readOnly||!f.elements.path.value.trim())return
+    projectControls(f,true)
+    try{await submit(ev)}finally{projectControls(f,false)}
+   }
+   return act('browse',f.querySelector('[data-act="browse"]'))
+  }
+  return
+ }
  if(op==='remove'&&confirm('从本机工作台移除该项目？原始文件保留。')){scope='';return update('remove',{project:p.id})}
  if(op==='tool')return api('tools',{tool:id})
  if(op==='offline'||op==='switch')return api(op,{mode:db.mode==='desktop'?'serve':'desktop'})

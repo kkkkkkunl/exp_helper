@@ -1,6 +1,7 @@
 """Labfolio local entry points. Only an explicit launch exposes an authenticated loopback session."""
 import argparse
 import base64
+from contextlib import ExitStack
 from datetime import datetime
 import json
 import mimetypes
@@ -485,12 +486,19 @@ class Desk:
     def dispatch(self,a):
         if a.get('op')=='updates':
             return self.updates.dispatch(a)
-        if a.get('op')=='chooseFolder':
-            return choose_folder()
         if a.get('op')=='chat' and a.get('action') in ('send','test'):
             with self.chat_lock:
                 return self._dispatch(a)
-        with C.FileLock(self.home/'workbench.lock'):
+        with ExitStack() as stack:
+            # Separate from the workspace lock so browsing never blocks normal reads.
+            if a.get('op') in ('chooseFolder','create'):
+                try:
+                    stack.enter_context(C.FileLock(self.home/'project-picker.lock',timeout=0))
+                except C.SkillError as exc:
+                    raise C.SkillError('正在选择目录或创建项目，请先完成当前操作再重试。') from exc
+                if a['op']=='chooseFolder':
+                    return choose_folder()
+            stack.enter_context(C.FileLock(self.home/'workbench.lock'))
             self.reload()
             return self._dispatch(a)
 
