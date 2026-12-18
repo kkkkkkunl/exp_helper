@@ -12,9 +12,13 @@ __pycache__/
 # OpenSpec 配置、变更规划、归档记录及本地技能说明
 /openspec/
 /hisotry/
-/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/deploy-labfolio-*/
 /.codex/
-/docs/
+/docs/*
+!/docs/user-guide-1.4.1.md
 /tmp/
 /测试结果.txt
 /修改差异.patch
