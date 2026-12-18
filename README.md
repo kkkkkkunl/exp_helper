@@ -4,17 +4,41 @@
 
 ## 一句话部署 v1.4.1
 
-在 Codex 中打开**包含下列技能的仓库根目录**，复制对应的一句话。需要指定位置时，在句末补充目标绝对路径。
+在能联网并执行本机命令的 **Codex** 中打开任意可写文件夹，复制所需版本的一句话。无需预先克隆仓库或安装部署技能。可在句末指定安装路径。
 
-| 版本 | 发送给 Codex |
-| --- | --- |
-| [**Codex 项目版**](.agents/skills/deploy-labfolio-codex-1-4-1/SKILL.md) | `$deploy-labfolio-codex-1-4-1 请在本机部署 Labfolio Codex 项目版。` |
-| [**Windows 安装版**](.agents/skills/deploy-labfolio-win-setup-1-4-1/SKILL.md) | `$deploy-labfolio-win-setup-1-4-1 请在本机部署 Labfolio Windows 安装版。` |
-| [**Windows 便携版**](.agents/skills/deploy-labfolio-win-portable-1-4-1/SKILL.md) | `$deploy-labfolio-win-portable-1-4-1 请在本机部署 Labfolio Windows 便携版。` |
-| [**macOS 桌面预览版**](.agents/skills/deploy-labfolio-mac-desktop-1-4-1/SKILL.md) | `$deploy-labfolio-mac-desktop-1-4-1 请在本机部署 Labfolio macOS 桌面预览版。` |
-| [**macOS HTML 预览版**](.agents/skills/deploy-labfolio-mac-html-1-4-1/SKILL.md) | `$deploy-labfolio-mac-html-1-4-1 请在本机部署 Labfolio macOS HTML 预览版。` |
+### Codex 项目版
 
-- **Codex 项目版**需要 Git 和 Python 3.9+，默认在用户主目录的 `LabfolioProjects/1.4.1` 初始化项目。
+```text
+请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/main/.agents/skills/deploy-labfolio-codex-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 Codex 项目版，完成后报告路径和验证结果。
+```
+
+### macOS 桌面预览版
+
+```text
+请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/main/.agents/skills/deploy-labfolio-mac-desktop-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 macOS 桌面预览版，完成后报告路径和验证结果。
+```
+
+### macOS HTML 预览版
+
+```text
+请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/main/.agents/skills/deploy-labfolio-mac-html-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 macOS HTML 预览版，完成后报告路径和验证结果。
+```
+
+### Windows 便携版
+
+```text
+请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/main/.agents/skills/deploy-labfolio-win-portable-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 Windows 便携版，完成后报告路径和验证结果。
+```
+
+### Windows 安装版
+
+```text
+请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/main/.agents/skills/deploy-labfolio-win-setup-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 Windows 安装版，完成后报告路径和验证结果。
+```
+
+## 环境与安装位置
+
+- **Codex 项目版**需要 Python 3.9+，默认在用户主目录的 `LabfolioProjects/1.4.1` 初始化项目。
 - **Windows x64** 两版分别安装到 `%LOCALAPPDATA%\Labfolio\1.4.1` 下的独立目录。
 - **macOS 13+** 自动匹配 Apple Silicon 或 Intel。预览版尚未完成真机验收、签名和公证，系统可能阻止启动。
 

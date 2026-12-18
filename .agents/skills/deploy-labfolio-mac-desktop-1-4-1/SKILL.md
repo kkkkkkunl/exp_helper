@@ -5,10 +5,12 @@ description: 仅用于本地部署 Labfolio 1.4.1 macOS 桌面预览版。其他
 
 ## 部署 Labfolio 1.4.1 macOS 桌面预览版
 
+可直接按此文件执行，无需本地仓库或注册本部署技能。仅通过 HTTPS 下载，跟随 GitHub 重定向，遇到网络错误、权限不足或校验失败时停止。
+
 优先使用用户指定位置。已有安装先核验并报告，禁止覆盖或切换版本。保留实验记录、全局技能和启动设置。失败时停止并报告已完成步骤。
 
 要求 **macOS 13+**。用 sysctl -n hw.optional.arm64 检查硬件，值为 1 选 arm64，确认 Intel 后选 x86_64。预览版未完成真机验收、签名和公证。
-先查找仓库 dist/macos/ 中的对应文件。缺失时将文件名拼接到 https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/ 并下载到独立临时目录。执行或解压前必须核对以下 **SHA-256**，不匹配立即停止。
+从下表选取与系统匹配的唯一文件，将文件名追加到 `https://github.com/kkkkkkunl/exp_helper/releases/download/v1.4.1/`，下载到独立临时目录。执行或解压前必须核对以下 **SHA-256**，不匹配立即停止。
 
 ```text
 52ea6afa714f6469d5d7f6b9eeb4a1142e76f243845319ceb4c6a599767c2498  Labfolio-1.4.1-macOS-arm64-desktop.zip
