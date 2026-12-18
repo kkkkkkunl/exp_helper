@@ -6,6 +6,14 @@
 
 在能联网并执行本机命令的 **Codex** 中打开任意可写文件夹，复制所需版本的一句话。无需预先克隆仓库或安装部署技能。可在句末指定安装路径。
 
+### 桌面 HTML 免安装版
+
+双击 **实验工作台.html** 查看只读快照。优先读取当前实验项目，没有项目时生成空白页。数据变化后重新生成即可。
+
+```text
+请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/d9eb1d55731e11b6a5af461356943766e4fbcf43/.agents/skills/deploy-labfolio-offline-html-1-4-1/SKILL.md 并按说明在桌面生成“实验工作台.html”，不安装软件，不启用后台服务，完成后报告文件路径和项目数。
+```
+
 ### Codex 项目版
 
 ```text
