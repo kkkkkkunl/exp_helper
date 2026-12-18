@@ -9,7 +9,7 @@
 ### Codex 项目版
 
 ```text
-请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/11023f57a52603d24327a12d1ecf6bca4a731643/.agents/skills/deploy-labfolio-codex-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 Codex 项目版，完成后报告路径和验证结果。
+请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/d5f1ecb24784f72a903bf67154fab62cc8a46705/.agents/skills/deploy-labfolio-codex-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 Codex 项目版，若缺少可用的 Python 3.9+，请自动安装用户专用 Python，完成后报告路径和验证结果。
 ```
 
 ### macOS 桌面预览版
@@ -38,7 +38,7 @@
 
 ## 环境与安装位置
 
-- **Codex 项目版**需要 Python 3.9+，默认在用户主目录的 `LabfolioProjects/1.4.1` 初始化项目。
+- **Codex 项目版**优先复用 Python 3.9+。缺失时在用户目录安装专用 Python 3.12.16，支持 Windows、macOS 和 Linux（glibc）的 x64 与 ARM64，需有 tar，不修改系统 PATH。默认在用户主目录的 `LabfolioProjects/1.4.1` 初始化项目。
 - **Windows x64** 两版分别安装到 `%LOCALAPPDATA%\Labfolio\1.4.1` 下的独立目录。
 - **macOS 13+** 自动匹配 Apple Silicon 或 Intel。预览版尚未完成真机验收、签名和公证，系统可能阻止启动。
 
