@@ -9,7 +9,7 @@
 ### Codex 项目版
 
 ```text
-请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/main/.agents/skills/deploy-labfolio-codex-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 Codex 项目版，完成后报告路径和验证结果。
+请读取 https://raw.githubusercontent.com/kkkkkkunl/exp_helper/11023f57a52603d24327a12d1ecf6bca4a731643/.agents/skills/deploy-labfolio-codex-1-4-1/SKILL.md 并按其中的步骤从 GitHub 下载、校验和部署 Labfolio 1.4.1 Codex 项目版，完成后报告路径和验证结果。
 ```
 
 ### macOS 桌面预览版
