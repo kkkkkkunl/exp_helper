@@ -5,17 +5,17 @@ description: 在桌面生成 Labfolio 1.4.1 免安装单文件 HTML 离线摘要
 
 ## 生成桌面离线工作台
 
-直接执行，无需克隆仓库。仅交付 **实验工作台.html**。不安装应用、技能或持久化运行环境，不启用本机连接、服务或登录启动项，不写入实验记录，不上传项目数据。
+直接执行，无需克隆仓库。在项目中安装配套技能，并向桌面交付 **实验工作台.html**。不安装桌面应用或持久化运行环境，不启用本机连接、服务或登录启动项，不写入实验记录，不上传项目数据。
 
 ### 选择项目和桌面
 
-1. 优先使用用户指定的项目，否则使用当前目录或最近上级中含 experiment-project.yaml 的项目。若未找到，再检查用户主目录 LabfolioProjects/1.4.1。未指定且没有项目时生成空白页，不创建项目。指定的项目无效时报告错误，不能以空白页代替。
+1. 本地执行优先读取同版本同级 deploy-labfolio-codex-1-4-1/SKILL.md，远程执行读取[共享项目部署说明](https://raw.githubusercontent.com/kkkkkkunl/exp_helper/50e5db073a523f6a5751f048a7374604de23b46a/.agents/skills/deploy-labfolio-codex-1-4-1/SKILL.md)，先按「项目范围」确定当前 Agent 和目标项目，保存项目绝对路径。仅当该项目含 experiment-project.yaml 时将它接入摘要，否则只为该项目安装技能并生成空白页。禁止初始化或搜索其他项目。
 2. 定位当前用户真实桌面。Windows 使用 [Environment]::GetFolderPath('DesktopDirectory')，macOS 使用用户桌面，Linux 使用 xdg-user-dir DESKTOP。核对目录存在、可写且不是用户主目录。无法确定时暂停。若目标已存在，默认另存为带时间戳的新文件，保留原件。
 
 ### 临时生成
 
-1. 新建独立临时目录。读取[固定版本运行环境说明](https://raw.githubusercontent.com/kkkkkkunl/exp_helper/d5f1ecb24784f72a903bf67154fab62cc8a46705/.agents/skills/deploy-labfolio-codex-1-4-1/SKILL.md)，仅复用解释器探测、平台包地址与 SHA-256 表，以及固定源码 ZIP 地址与校验值。忽略其中的持久安装、项目初始化和技能注册步骤。
-2. 优先使用可用的 **Python 3.9+**。缺失时仅将匹配的独立 Python 下载、校验、解压到临时目录，直接调用其中的解释器。禁止写入用户运行时目录或修改 PATH。下载并核验源码 ZIP，解压到临时目录。任何校验失败均停止。
+1. 新建独立临时目录。复用共享说明的解释器探测步骤。若缺少可用 Python，仅按其中的平台表在临时目录下载、校验并解压独立 Python。不得持久安装、修改 PATH 或登录设置。
+2. 使用该解释器执行共享说明的「配套技能安装」，保留校验过的解压源码供下一步使用。若技能已安装，继续生成页面。禁止执行「对话项目初始化」。
 3. 在解压后的源码根目录执行下列命令。用解释器绝对路径替换 PY，PowerShell 加调用运算符 &。HOME_TMP 必须是本次临时目录中的全新子目录，PROJECT 是项目绝对路径。空白页省略 --project 及其值。始终保留 --home 以隔离本机配置。
 
 ```sh
