@@ -68,16 +68,35 @@ def shared_reply(p,eid,model,chat,text,policy,fragments,space,request_id):
 
 def _reply(p,eid,model,chat,text,policy,fragments,space,request_id):
     prompt=None
+    binding={}
+    automatic=False
     if p and model and not text.startswith('/检索 '):
         D.guard(p)
         import desk_planning
-        prompt=skill_rules(['automation']) if CC.enabled(p) else desk_planning.instruction(p,eid,model['local'])
+        automatic=CC.enabled(p)
+        if automatic:
+            prompt=skill_rules(['automation'])
+        else:
+            prompt=desk_planning.instruction()
+            if eid:
+                materials,binding=desk_planning.materials(p,eid,space,model['local'])
+                fragments=[*fragments,*materials]
     reply, skipped=AI.send(model,F.model_files(chat,model,policy),text,policy,fragments,instruction=prompt)
-    if prompt and CC.enabled(p):
+    if prompt:
         try:
             route=json.loads(reply.strip().removeprefix("```json").removesuffix("```"))
         except ValueError:
             route=None
+        if isinstance(route,dict) and route.get('modules')==['preview']:
+            if set(route)-{'modules','reference_template'}:
+                raise C.SkillError('请核对规划预览范围')
+            materials,binding=desk_planning.materials(p,eid,space,model['local'],route.get('reference_template'))
+            del chat['history'][-2:]
+            reply,skipped=AI.send(model,F.model_files(chat,model,policy),text,policy,materials,
+                                  instruction=desk_planning.instruction())
+            return reply,skipped,False,binding or True
+        if not automatic:
+            return reply,skipped,False,binding or True
         if isinstance(route,dict) and 'domain' in route:
             from conversation_skill import DOMAINS
             domain=route['domain']
@@ -302,6 +321,8 @@ def dispatch(desk, a):
                 import desk_planning
                 request=desk_planning.parse_reply(reply)
                 if request is not None:
+                    if isinstance(prompt,dict):
+                        request.update(prompt)
                     request['raw_input']=text
                     return planning(dict(a,action='preview',request=request))
             if skipped:

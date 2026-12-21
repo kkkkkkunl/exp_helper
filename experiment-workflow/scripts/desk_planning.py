@@ -8,13 +8,26 @@ import desk_commands as commands
 import progress_planning as P
 
 
-def instruction(p,eid,local):
+def instruction():
     from conversation_skill import load
-    prompt = load(['preview'])
-    if local and eid:
-        ctx=P.context(p,dict(eid=eid))
-        prompt+='\n当前步骤 '+json.dumps(ctx['tasks'],ensure_ascii=False)
-    return prompt
+    return load(['preview'])
+
+
+def materials(p,eid,space,local,reference_template=None):
+    """Keep project data in local reference messages, separate from trusted rules."""
+    if not local:
+        return [], {}
+    request = dict(eid=eid,reference_template=reference_template)
+    ctx = P.context(p,request)
+    data = {k:ctx[k] for k in ('status','tasks','reference','reference_error','stage_status','branches') if k in ctx}
+    if ctx['status']=='identify':
+        data['candidate_count']=len(ctx['candidates'])
+    binding = {k:ctx[k] for k in ('eid','plan') if ctx.get(k)}
+    if ctx.get('reference') and binding:
+        binding['reference_hash']=ctx['reference']['sha256']
+        if reference_template is not None:
+            binding['reference_template']=reference_template
+    return [dict(source=[space],content=C.json_text(data))], binding
 
 
 def parse_reply(reply):

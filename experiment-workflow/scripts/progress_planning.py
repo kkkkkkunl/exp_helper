@@ -6,6 +6,7 @@ import sys
 from datetime import date
 
 import _common as C
+import stage_templates as T
 import stage_workflow as G
 import workflow as W
 try:
@@ -26,6 +27,55 @@ def ledger(p):
     if data.get('version') != 1:
         raise C.SkillError('规划版本不兼容，请使用匹配的主技能核对未完成回执')
     return data
+
+
+def planning_reference(p, snapshot, plan, requested):
+    """Read a method as evidence only. Never bind it to the record or plan."""
+    name = requested if isinstance(requested, str) else None
+    if requested is not None and requested is not True and not name:
+        raise C.SkillError('请核对参考模板名称')
+    if snapshot and (not name or name == snapshot['name']):
+        template = T.frozen(p, snapshot)
+        origin = 'snapshot'
+    else:
+        bound = plan.get('template')
+        if not name and not bound and requested is not True:
+            return None
+        name = name or bound or (p.default_template() or {}).get('name')
+        if not name or sum(t.get('name') == name for t in p.cfg.get('method_templates', [])) != 1:
+            raise C.SkillError('请核对项目参考模板名称')
+        version = plan.get('template_version') if name == bound else None
+        template = T.select(p, name, version, method_only=True)
+        origin = 'plan' if name == bound else 'reference'
+    ref = {k:template[k] for k in ('name','version','format','sha256')}
+    ref['origin'] = origin
+    if template['format'] == 'staged':
+        ref['stages'] = [dict(id=s['id'],title=s['title'],entry=s['entry'],next=s['next'],
+                              requires=s['requires'],input_types=s['input_types'],
+                              steps=[dict(id=t['id'],title=t['title']) for t in s['steps']])
+                         for s in template['data']['stages']]
+    else:
+        ref['content'] = template['content']
+    return ref
+
+
+def reference_context(p, snapshot, plan, request):
+    try:
+        ref = planning_reference(p, snapshot, plan, request.get('reference_template'))
+    except (C.SkillError, OSError, ValueError, KeyError, TypeError) as exc:
+        return dict(reference=None,reference_error=str(exc))
+    return dict(reference=ref,reference_error=None)
+
+
+def stage_status(state):
+    result = {}
+    for sample,stages in state.get('stage_progress',{}).items():
+        result[sample] = {}
+        for sid,progress in stages.items():
+            result[sample][sid] = {
+                step:{k:item[k] for k in ('executed','complete') if k in item}
+                for step,item in progress.get('steps',{}).items()}
+    return result
 
 
 def context(p, request):
@@ -65,7 +115,10 @@ def context(p, request):
                 or not (p.experiment_dir(ids[0])/C.RECORD_NAME).is_file()):
             return dict(status='identify',candidates=D.experiment_choices(p))
     if len(targets) != 1:
-        return dict(status='identify', candidates=list(targets.values()))
+        result = dict(status='identify', candidates=list(targets.values()))
+        if not targets and request.get('reference_template'):
+            result.update(reference_context(p, {}, {}, request))
+        return result
     eid, plan = next(iter(targets))
     state, rows, record = {}, [], None
     if eid:
@@ -75,6 +128,9 @@ def context(p, request):
     root = events.get(plan,{})
     template = state.get('template_snapshot') or {}
     method = template.get('name') or root.get('template') or state.get('experiment_type') or request.get('method')
+    evidence = reference_context(p, template, root, request)
+    if request.get('reference_hash') and request['reference_hash'] != (evidence['reference'] or {}).get('sha256'):
+        raise C.SkillError('参考模板已变化或不可用，请重新核对余项')
     public = S.public(p,rows)
     tasks = {}
     for t in public['tasks']:
@@ -97,9 +153,10 @@ def context(p, request):
     return dict(status='ready', project=D.identity(p), eid=eid, plan=plan, owner=owner,
                 pending=[k for k,a in ledger(p)['actions'].items() if a['owner']==owner and a['calendar']=='pending'],
                 method=method, template_version=template.get('version') or root.get('template_version'),
+                stage_status=stage_status(state), branches=state.get('branches',{}), **evidence,
                 tasks=tasks, events=related, record=record, state=digest(state),
                 manual_edit=bool(eid and (record != state['record']['sha256'] or state['record'].get('stale'))),
-                version=digest([list(tasks),tasks,related,template,root,p.cfg]))
+                version=digest([list(tasks),tasks,related,template,root,p.cfg,evidence]))
 
 
 def progress(tasks):

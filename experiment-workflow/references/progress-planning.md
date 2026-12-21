@@ -46,6 +46,8 @@
 
 ### 建议与依据
 
+- 依据[共享预览规则](conversation-preview.md)推定余项。仅有参考模板即可提出候选。context 默认读取已保存的实验快照或计划版本。需要另查项目模板时传 `reference_template` 名称，明确参考项目默认或唯一模板时可传 true。返回的 `reference` 只作资料，不能填入选用方法、快照或实际操作。用到该资料时将同一查询参数和 `reference_hash`（reference.sha256）带入 preview。若返回 `reference_error`，仅暂停依赖该资料的推断。对话内已提供的模板可直接用作推断依据。尚无实验或计划时只在会话中列候选，不分配编号或写日程。
+
 - **检查全部余项**。从当前方案、已确认的前后关系和手动步骤开始。缺少后续工作时，宿主结合现有内容主动提供有依据的可选建议。用稳定的 `work` 表示同一工作，改写标题时沿用原标识。已有步骤用其 ID 或已存 work。不得将原话或本轮未保存的事实复制到计划字段。仅提供可独立保存的计划标题、依据引用及理由。
 - `suggestions` 按当前指令 `instruction`、本实验方案或对话 `context`、同项目同方法历史 `history`、通用推断 `inference` 取舍。历史项提供与当前一致的 `project` 和 `method`。无快照时仅按已明确的方法填写 method。注明可核对的 `reason`，推断标明 **AI 推断** 和理由。新直接证据用稳定的 `evidence` 引用，说明变化。不能以改标题或更换会话作为新证据。
 - 只有需要独立排期的事项用 `independent=true`。其余用 `with` 指向原步骤。`choices` 按 work 指定 accept、reject、skip 或 long。默认接受仅用于预览。取消勾选对应 reject，确认后在本实验抑制。仅本次跳过用 skip。明确长期偏好才用 long，限本项目同方法。用 `preferences` 查阅，明确撤销后向 `revoke` 传入含 `key` 的对象。用 `history` 查方案变更。

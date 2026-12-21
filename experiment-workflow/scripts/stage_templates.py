@@ -100,7 +100,8 @@ def load(p, config):
             'sha256': C.sha256_text(content), 'content': content, 'data': data}
 
 
-def select(p, name=None, version=None, *, record_ref=None, field_actions=None, generic_record=False):
+def select(p, name=None, version=None, *, record_ref=None, field_actions=None, generic_record=False,
+           method_only=False):
     import template_center as M
     config = p.template_by_name(name) if name else p.default_template()
     if not config:
@@ -118,6 +119,8 @@ def select(p, name=None, version=None, *, record_ref=None, field_actions=None, g
             manifest = base / 'legacy' / C.sha256_text(version) / 'pair.json'
         if not manifest.is_file():
             raise C.SkillError('所选方法版本不存在')
+        if method_only and not manifest.resolve().is_relative_to(p.root):
+            raise C.SkillError('方法版本路径超出项目')
         config = json.loads(manifest.read_text(encoding='utf-8'))
         if config.get('name') != name or str(config.get('version')) != str(version):
             raise C.SkillError('所选方法版本登记不一致')
@@ -133,13 +136,17 @@ def select(p, name=None, version=None, *, record_ref=None, field_actions=None, g
             raise C.SkillError('模板版本尚未发布')
     elif config.get('method_hash'):
         raise C.SkillError('模板版本尚未发布')
-    if generic_record or record_ref:
+    if method_only and not (p.root / config['path']).resolve().is_relative_to(p.root):
+        raise C.SkillError('参考模板路径超出项目')
+    if generic_record or record_ref or method_only:
         config = dict(config)
         config.pop('record_layout', None)
         config.pop('record_layout_sha256', None)
     template = load(p, config)
     if config.get('method_hash') and template['sha256'] != config['method_hash']:
         raise C.SkillError('方法模板校验失败')
+    if method_only:
+        return template
     if generic_record:
         return M.choose(p, template, None, field_actions)
     if record_ref or field_actions:
