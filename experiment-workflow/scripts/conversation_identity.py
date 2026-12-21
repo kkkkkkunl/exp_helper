@@ -25,7 +25,8 @@ def resolve(tasks, item, request, position):
     op = item.get('op','plan')
     if key and key not in pool:
         raise C.SkillError('原任务与归属不符')
-    if not key and op!='new':
+    # A different request ID does not create a distinct work instance.
+    if not key:
         for fields in [('stage_key','step'), ('source','source_step'), ('work',)]:
             if not all(item.get(f) for f in fields):
                 continue
@@ -34,6 +35,13 @@ def resolve(tasks, item, request, position):
             matches = [k for k,t in pool.items() if all(t.get(f)==item[f] for f in fields)
                        and (not item.get('context_id') or t.get('context_id')==item['context_id'])
                        and (not item.get('samples') or set(item['samples'])<=set(t.get('samples',{})))]
+            if op=='new':
+                # Distinct stages, source steps or contexts can legitimately share a work label.
+                scope=('stage_key','step','source','source_step','context_id')
+                matches=[k for k in matches if all(pool[k].get(f)==item.get(f) for f in scope)]
+                if matches and any(set(pool[k].get('samples',{}))!=set(item.get('samples') or [])
+                                   or pool[k].get('title')!=item.get('title') for k in matches):
+                    raise C.SkillError('任务标识已存在，请核对名称与范围或指定独立实例')
             if len(matches)>1:
                 raise C.SkillError('存在多个适用范围或执行实例')
             if matches:

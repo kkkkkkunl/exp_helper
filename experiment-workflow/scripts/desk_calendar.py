@@ -47,6 +47,11 @@ def timing(zone,day,period=None,time=None,end=None,minutes=None):
 def put(p,title,kind,slot,previous=None,experiment=None,stage=None,key=None):
     if not title.strip() or kind not in KINDS:
         raise C.SkillError('缺少标题或类型无效')
+    if kind=='实验计划':
+        previous_eid=(previous or {}).get('experiment')
+        D.require_eid(p,experiment or previous_eid)
+        if previous_eid and experiment and previous_eid!=experiment:
+            raise C.SkillError('原日程与目标实验编号不一致')
     if experiment:
         state = D.W.peek_state(p,experiment)
         if stage and stage not in state['followups']:
@@ -134,6 +139,43 @@ def sync_status(p,item):
 
 def _times(item):
     return {k:item[k] for k in ('date','time','end','timezone')}
+
+
+def bind_existing(p,uid,remote_id,reply):
+    """Explicit host-only adoption of a verified event. No remote writes."""
+    with C.FileLock(p.state/'workflow.lock'):
+        D.guard(p)
+        events=items(p)
+        item=events[uid]
+        cfg=B.binding(p)
+        binding=[cfg.get('provider'),cfg.get('calendar_id')]
+        event=reply.get('event') or {}
+        if (cfg.get('status')!='ready' or binding!=[reply.get('provider'),reply.get('calendar_id')]
+                or item.get('binding',binding)!=binding or item.get('calendar')!=D.identity(p)):
+            raise C.SkillError('请核对项目和目标日历')
+        if (reply.get('ok') is not True or not reply.get('tool_call_id')
+                or not isinstance(remote_id,str) or not remote_id.strip() or event.get('id')!=remote_id
+                or event.get('cancelled') is not False):
+            raise C.SkillError('须提供指定事件的有效读取回执')
+        if (item.get('period') or item.get('cancelled') or item.get('inflight')
+                or item.get('remote_id',remote_id)!=remote_id):
+            raise C.SkillError('请核对本地时段、同步状态及已有绑定')
+        if any(k!=uid and e.get('binding',binding)==binding and e.get('remote_id')==remote_id
+               for k,e in events.items()):
+            raise C.SkillError('远端事件已关联其他日程')
+        when=_times(item)
+        if event.get('timing')!=when:
+            raise C.SkillError('远端时间与本地排期不一致，请核对')
+        result=dict(status='synced',remote_id=remote_id)
+        if item.get('remote_id')==remote_id and item.get('baseline')==when and item.get('sync')=='synced':
+            return result
+        item.pop('absent',None)
+        item.pop('checked',None)
+        item.update(binding=binding,remote_id=remote_id,baseline=when,sync='synced')
+        item.setdefault('receipts',[]).append(dict(operation='bind_existing',tool_call_id=reply['tool_call_id'],
+            remote_id=remote_id,subject=event.get('subject'),timing=when,status='synced',at=C.ts_now()))
+        D.save(p.state/'agenda.json',events)
+        return result
 
 
 def request(p,uid,decision=None):
@@ -237,7 +279,13 @@ if __name__=='__main__':
     parser.add_argument('event')
     parser.add_argument('--receipt',type=C.Path)
     parser.add_argument('--decision',choices=['local','remote'])
+    parser.add_argument('--bind-existing',metavar='REMOTE_ID')
     args = parser.parse_args()
     project = C.Project(args.project)
-    C.emit(receipt(project,args.event,D.read(args.receipt)) if args.receipt else
-           request(project,args.event,args.decision))
+    if args.bind_existing is not None:
+        if not args.receipt or args.decision:
+            parser.error('--bind-existing 仅接受已有事件的读取回执')
+        C.emit(bind_existing(project,args.event,args.bind_existing,D.read(args.receipt)))
+    else:
+        C.emit(receipt(project,args.event,D.read(args.receipt)) if args.receipt else
+               request(project,args.event,args.decision))

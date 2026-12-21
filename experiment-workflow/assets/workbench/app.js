@@ -295,7 +295,7 @@ function addTask(kind,t=null,record=null){
  form(t?'安排步骤':isEvent?'添加日程':'添加待办或关键步骤',
  (t||record?tag(p.name):fieldProject(p.id))+(t?tag(t.title):input('title','名称','','text','required maxlength="200"')+
  (isEvent?select('kind','类型',['实验计划','会议','采购','仪器预约'])+select('template','从模板拆解计划',[['','手动安排'],...p.templates]):'')+
- (record?tag(record.title):select('eid','关联实验',[['','独立事项'],...rows.filter(r=>r.p===p).map(r=>[r.eid,r.title])]))+
+ (record?tag(record.title):select('eid','关联实验',[['','独立事项'],...rows.filter(r=>r.p===p).map(r=>[r.eid,r.eid+' · '+(r.purpose||'实验目的未记录')])]))+
  input('group','阶段名称（同一实验下默认合并）')+input('samples','样品编号（可选，逗号分隔）'))+
  `<div class="row">${input('date','日期',t?.due||(isEvent?day(dt):''),'date',isEvent?'required':'')}${select('period','排期',['上午','下午','精确时间'],slot?.period||(slot?.time?'精确时间':'上午'))}</div>
  <div class="row" id="times" style="display:${slot?.time?'flex':'none'}">${input('time','开始',slot?.time||'','time')}${input('end','结束',slot?.end?.slice(11,16)||'','time')}${input('minutes','或时长（分钟）','','number','min="1"')}</div>
@@ -308,7 +308,7 @@ function addTask(kind,t=null,record=null){
  })
  $('[name=period]').onchange=e=>$('#times').style.display=e.target.value==='精确时间'?'flex':'none'
  if($('[name=project]'))$('[name=project]').onchange=e=>{
-  $('[name=eid]').innerHTML=options([['','独立事项'],...rows.filter(r=>r.p.id===e.target.value).map(r=>[r.eid,r.title])])
+  $('[name=eid]').innerHTML=options([['','独立事项'],...rows.filter(r=>r.p.id===e.target.value).map(r=>[r.eid,r.eid+' · '+(r.purpose||'实验目的未记录')])])
   if(isEvent)$('[name=template]').innerHTML=options([['','手动安排'],...projects.find(x=>x.id===e.target.value).templates])
  }
 }

@@ -135,12 +135,14 @@ def similar(a,b):
                     SequenceMatcher(None,a,b).find_longest_match(0,len(a),0,len(b)).size>=2)
 
 
-def candidates(events,tasks,t):
+def candidates(events,tasks,t,ctx):
     linked = {x.get('event') for x in tasks.values()}
     linked.update(k for x in tasks.values() for k in x.get('slots',{}).values())
     return [dict(id=k,title=e['title'],experiment=e.get('experiment'),plan=e.get('plan'),
                  samples=e.get('scope',[]),time=times(e))
             for k,e in events.items() if k not in linked and not e.get('cancelled')
+            and not e.get('done')
+            and e.get('experiment')==ctx['eid'] and e.get('plan')==ctx['plan']
             and e.get('kind') in ('实验计划','待办') and similar(e['title'],t['title'])]
 
 
@@ -181,6 +183,10 @@ def schedule(p,ctx,tasks,r,agenda=None):
                        depends=deps,verify=cond,original=times(old),selected=False,
                        basis=t.get('basis') or dict(source='context',reason='当前方案或阶段待办'))
             rows.append(row)
+            if event in events and events[event].get('experiment')!=ctx['eid']:
+                row.update(review='原日程实验编号不符，请核对实验编号和实验目的')
+                blocked.add(key)
+                continue
             if event and event not in events and not r.get('replaces'):
                 row.update(review='日程关联待恢复',event=event)
                 blocked.add(key)
@@ -190,9 +196,9 @@ def schedule(p,ctx,tasks,r,agenda=None):
                 blocked.add(key)
                 continue
             if not old:
-                matches = candidates(events,tasks,t)
+                matches = candidates(events,tasks,t,ctx)
                 choice = r.get('links',{}).get(ref)
-                if matches and choice!='new':
+                if (matches or choice) and choice!='new':
                     match = next((x for x in matches if x['id']==choice),None)
                     if not match or match['experiment'] not in (None,ctx['eid']) or match['plan'] not in (None,ctx['plan']):
                         row.update(review='核对归属、范围与时间，选择关联或另建',matches=matches)

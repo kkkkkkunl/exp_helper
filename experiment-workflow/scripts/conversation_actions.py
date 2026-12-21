@@ -31,6 +31,8 @@ def context(p,modules,local=True):
     result=bundle(['automation','contract',*modules])
     result['today']=today(p)
     if local:
+        if p.cfg.get('require_experiment_id') and 'schedule' in modules:
+            result['experiments']=D.experiment_choices(p)
         sources=[]
         scan=F.inspect_changes(p,sources.append,False)
         data=book(p)
@@ -119,12 +121,25 @@ def arrange(p,items,request,data,review):
     rows=[]
     for owner,group in sorted(groups.items(),key=lambda pair:min(i.get('priority',4) for i in pair[1])):
         refs={i['work']:i['id'] for i in group if i.get('work')}
-        times,delay,targets={},{},set()
+        times,delay,targets,links={},{},set(),{}
         for i in group:
             k,op=i['id'],i['op']
             t=tasks.get(k)
             if t and S.finished(t):
                 review.append('已处置，请核对 '+t['title'])
+                continue
+            if i.get('link') is not None:
+                if op!='plan' or not t or t.get('event') or t.get('slots') or i['link']!='new':
+                    review.append('另建日程仅用于明确指定的未排期任务')
+                    continue
+                links[k]='new'
+            if t and op=='new' and (t.get('event') or t.get('slots')):
+                if i.get('slot'):
+                    slot=i['slot']
+                    when=A.timing(p.cfg.get('timezone','Asia/Shanghai'),slot['date'],slot.get('period'),
+                                  slot.get('time'),slot.get('end'),slot.get('minutes'))
+                    if L.times(events.get(t.get('event'),{}))!=when:
+                        review.append('原任务已有其他排期，请核对是否改期或另建独立实例')
                 continue
             if not t:
                 t=tasks[k]=dict(id=k,title=S.title_of(i['title']),done=False,samples={},
@@ -167,6 +182,8 @@ def arrange(p,items,request,data,review):
                 delay[k]=i.get('slot') or dict(date=today(p),period='上午')
         if not targets:
             continue
+        if any(tasks[k].get('plan') for k in targets):
+            D.require_eid(p,group[0].get('eid'))
         pool={k:t for k,t in tasks.items() if I.owner(t)==owner or k in targets}
         linked=set(targets)
         for _ in pool:
@@ -184,7 +201,7 @@ def arrange(p,items,request,data,review):
             periods=A.PERIODS
         ctx=dict(owner=owner,project=D.identity(p),eid=group[0].get('eid'),plan=group[0].get('plan'))
         view,writes=L.schedule(p,ctx,pool,dict(kind='delay' if delay else 'plan',delay=delay,
-            action_id=request,times=times,automatic=True,periods=periods),agenda=events)
+            action_id=request,times=times,links=links,automatic=True,periods=periods),agenda=events)
         for row in view['rows']:
             if row.get('review') or row.get('risk'):
                 review.append(row)
@@ -245,6 +262,8 @@ def facts(p,request,items,access,review):
     return receipts
 
 def summary(out):
+    if out.get('status')=='identify':
+        return '\n'.join([out['reason']]+[c['eid']+' · '+c['purpose'] for c in out['candidates']])
     if 'tasks' not in out:
         return C.json_text(out)
     lines=[f"本地待办变化 {out['tasks']} 项，日程变化 {len(out['calendar'])} 项。"]
@@ -265,7 +284,7 @@ def summary(out):
 def apply(p,message,request,proposal,local=True):
     from conversation_calendar import policy
     allowed={'action','scope','items','checked','review','batch','evidence','ids','only','date'}
-    fields=set('op id eid plan standalone title work evidence kind slot source source_step stage_key step context_id samples progress fact replaces priority depends group hold deadline'.split())
+    fields=set('op id eid plan standalone title work evidence kind slot link source source_step stage_key step context_id samples progress fact replaces priority depends group hold deadline'.split())
     if (not isinstance(proposal,dict) or proposal.keys()-allowed
             or not isinstance(proposal.get('items',[]),list)
             or any(not isinstance(i,dict) or i.keys()-fields for i in proposal.get('items',[]))):
@@ -290,6 +309,23 @@ def apply(p,message,request,proposal,local=True):
     if action=='history':
         return dict(status='history',actions={k:{a:b for a,b in v.items() if a!='records'} for k,v in data['actions'].items()
                     if not q.get('date') or str(v['time']).startswith(q['date'])})
+    if action=='apply' and access!='record' and p.cfg.get('require_experiment_id'):
+        # Never infer an experiment from a shared title, a plan id or the number of records.
+        for i in q.get('items',[]):
+            if i.get('op') not in ('plan','new','redo','partial','delay'):
+                continue
+            eid=i.get('eid')
+            if not eid and i.get('standalone') and i.get('kind')!='实验计划' and not i.get('plan'):
+                continue
+            try:
+                if eid and not i.get('plan') and not i.get('standalone'):
+                    W.peek_state(p,C.safe_id(eid))
+                    if (p.experiment_dir(eid)/C.RECORD_NAME).is_file():
+                        continue
+            except (C.SkillError,ValueError,OSError,TypeError):
+                pass
+            return dict(status='identify',reason='请先确认实验编号和实验目的',
+                        candidates=D.experiment_choices(p) if local else [])
     if not q.get('items') and action=='apply' and not q.get('checked') and q.get('review'):
         return dict(status='review',review=q.get('review',[]))
     pending=[k for k,v in P.ledger(p)['actions'].items() if v['calendar']=='pending']
@@ -354,6 +390,8 @@ def apply(p,message,request,proposal,local=True):
             op=i['op']
             if op not in ('plan','new','redo','rename','cancel','partial','complete','delay','value'):
                 raise ValueError('操作无效')
+            if 'link' in i and (not i.get('id') or op!='plan' or i['link']!='new'):
+                raise ValueError('另建日程须指定已有任务 id')
             proof=i['evidence']
             src=available.get(i.get('source'))
             if i.get('source') and (not src or src['kind']=='match' or op!='plan' or

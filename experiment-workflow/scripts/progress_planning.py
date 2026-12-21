@@ -35,6 +35,9 @@ def context(p, request):
         choices = ([dict(eid=request['eid'])] if request.get('eid') else [])
         if request.get('plan'):
             choices.append(dict(plan=request['plan']))
+    strict=p.cfg.get('require_experiment_id')
+    if strict and not choices:
+        return dict(status='identify',candidates=D.experiment_choices(p))
     if not choices:
         choices = [dict(eid=f.parent.name) for f in p.experiments.glob('*/'+C.RECORD_NAME)]
         choices.extend(dict(plan=k) for k, e in events.items() if not e.get('experiment')
@@ -51,6 +54,16 @@ def context(p, request):
             eid = item.get('experiment')
             plan = None if eid else item.get('plan') or plan
         targets[eid,plan] = dict(eid=eid,plan=plan)
+    if strict:
+        ids=[eid for eid,plan in targets if eid]
+        if len(ids)!=len(targets) or not ids:
+            return dict(status='identify',candidates=D.experiment_choices(p))
+        if len(ids)>1 or not request.get('eid') and not request.get('plan'):
+            return dict(status='identify',candidates=D.experiment_choices(p,ids))
+        if ((request.get('eid') and request['eid']!=ids[0])
+                or not W.state_path(p,C.safe_id(ids[0])).is_file()
+                or not (p.experiment_dir(ids[0])/C.RECORD_NAME).is_file()):
+            return dict(status='identify',candidates=D.experiment_choices(p))
     if len(targets) != 1:
         return dict(status='identify', candidates=list(targets.values()))
     eid, plan = next(iter(targets))
@@ -438,8 +451,12 @@ def finish_calendar(p,data,action):
             conflicts.append(dict(id=k,reason='原事项已变化或结果待核对',current=L.times(actual.get(k,{}))))
             continue
         original = receipt['originals'][k]
-        if missing!=receipt['missing'] or (L.times(original or {})!=L.times(e) and
-                                            busy.overlaps(e,k)):
+        # Automatic half-day slots were chosen from free periods. Recheck
+        # that invariant on recovery without changing explicit time choices.
+        occupied=busy.overlaps(e,k)
+        if e.get('period') and e.get('time_source')=='planning':
+            occupied=bool(busy[L.interval(e,zone)[0]]-{k})
+        if missing!=receipt['missing'] or (L.times(original or {})!=L.times(e) and occupied):
             conflicts.append(dict(id=k,reason='占用或检查范围变化',proposed=L.times(e)))
         todo[k]=e
     if todo:

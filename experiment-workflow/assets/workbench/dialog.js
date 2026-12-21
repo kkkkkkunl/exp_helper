@@ -146,7 +146,8 @@ async function openAssistant(){
    if(index!=='只排期')a.inventory=!!field('inventory')?.checked
    a.merge=!!field('merge')?.checked
   }else if(action==='identify'){
-   a={proposal:packet.proposal,decision:'修改后再预览',changes:packet.view.candidates[index]}
+   const {eid,plan}=packet.view.candidates[index]
+   a={proposal:packet.proposal,decision:'修改后再预览',changes:{eid,plan,candidates:null}}
    action='decide'
   }else if(action==='recover'){
    a.id=index===undefined?receipt.action_id:packet.view.pending[index]

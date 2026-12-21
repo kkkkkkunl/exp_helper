@@ -9,9 +9,9 @@ function planMarkup(packet,button,project){
  const cancel=action('取消')
  if(packet.intent)return '<b>核对操作范围</b>'+pretty(packet.intent)+action('确认',true)+cancel
  if(v.status==='identify'){
-  return '<b>请核对归属</b>'+v.candidates.map((c,i)=>{
-   const title=c.eid?project.rows.find(x=>x.eid===c.eid)?.title:project.events.find(x=>x.id===c.plan)?.title
-   return button(esc((title||'')+' · '+(c.eid||c.plan)),'identify:'+i)
+  return '<b>请按实验编号和实验目的核对归属</b>'+v.candidates.map((c,i)=>{
+   const purpose=c.eid?(c.purpose||project.rows.find(x=>x.eid===c.eid)?.purpose||'实验目的未记录'):project.events.find(x=>x.id===c.plan)?.title
+   return button(esc((c.eid||c.plan)+' · '+(purpose||'')),'identify:'+i)
   }).join('')+cancel
  }
  const step=k=>v.steps.find(x=>x.id===k)?.title||k

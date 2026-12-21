@@ -147,6 +147,8 @@ def arrange(p,tasks,events,data,warnings=None):
             t.pop('due',None)
             retire(events,tasks,old)
         return
+    if kind=='实验计划' or t.get('plan'):
+        D.require_eid(p,t.get('eid'))
     slot=A.timing(p.cfg.get('timezone','Asia/Shanghai'),data['date'],
                   data.get('period'),data.get('time'),data.get('end'),data.get('minutes'))
     old=t.get('event')
@@ -349,6 +351,8 @@ def apply(p, data):
                 raise C.SkillError('请明确选择锁定或解锁有效日程')
             events[uid]['locked']=data['locked']
         elif action=='move':
+            if events[uid].get('kind')=='实验计划':
+                D.require_eid(p,events[uid].get('experiment'))
             delta = date.fromisoformat(data['date'])-date.fromisoformat(events[uid]['date'])
             shift(events,tasks,uid,delta,data.get('only',False),warnings,p)
         elif action=='cancel_event':

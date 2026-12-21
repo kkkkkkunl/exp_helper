@@ -166,6 +166,28 @@ def record_purpose(text):
     return '\n'.join(lines).strip()
 
 
+def experiment_choices(p, ids=None):
+    """Display only the recorded purpose, never infer it from a title."""
+    if ids is None:
+        ids=sorted((f.parent.name for f in p.experiments.glob('*/'+C.RECORD_NAME)), reverse=True)
+    rows=[]
+    for eid in dict.fromkeys(ids):
+        try:
+            path=p.experiment_dir(C.safe_id(eid))/C.RECORD_NAME
+            if not path.is_file() or path.resolve()!=path or offline(path):
+                continue
+            purpose=record_purpose(path.read_text(encoding='utf8'))
+        except (OSError,ValueError,C.SkillError):
+            continue
+        rows.append(dict(eid=eid,purpose=purpose or '实验目的未记录'))
+    return rows
+
+
+def require_eid(p,eid):
+    if p.cfg.get('require_experiment_id') and not eid:
+        raise C.SkillError('请先按实验编号和实验目的确认实验，再安排日程')
+
+
 def records(p):
     report = inspect(p)
     for path in p.experiments.glob('*/' + C.RECORD_NAME):
